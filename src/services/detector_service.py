@@ -6,9 +6,7 @@ from ultralytics import YOLO
 class DetectorService:
     def __init__(self, model_path="weights", model_name="yolov8s.pt"):
         os.makedirs(model_path, exist_ok=True)
-        model_path = os.path.join("weights", model_name)
-
-        self.model = YOLO(model_name)
+        self.model = YOLO(f"{model_path}/{model_name}")
 
     def detect(self, frame):
         results = self.model(frame, conf=0.5, verbose=False)
