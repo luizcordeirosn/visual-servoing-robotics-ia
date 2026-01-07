@@ -1,7 +1,7 @@
 import cv2
 
-from src.services.detector_service import DetectorService
-from src.services.geometry_service import GeometryService
+from src.vision_lib.detector_service import DetectorService
+from src.vision_lib.geometry_service import GeometryService
 
 
 def main():
