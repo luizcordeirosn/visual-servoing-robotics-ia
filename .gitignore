@@ -10,3 +10,5 @@ venv/
 poetry.lock
 
 **/weights/*.pt
+
+.vscode/
