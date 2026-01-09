@@ -40,7 +40,7 @@ class MoveRobotNode(Node):
         #     f"Received error -> Delta U: {delta_u:.2f}, Delta V: {delta_v:.2f}"
         # )
 
-        self.send_trajectory([-0.0656, 2.0743, -1.3782, 0.0, -0.6961, -0.0655])
+        self.send_trajectory([-0.0656, 2.0743, -1.3782, -2.0, -0.6961, -0.0655])
 
     def send_trajectory(self, positions):
         msg = JointTrajectory()
