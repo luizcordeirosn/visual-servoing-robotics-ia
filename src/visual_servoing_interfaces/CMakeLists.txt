@@ -11,8 +11,10 @@ find_package(sensor_msgs REQUIRED)
 
 rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/DetectedObject.msg"
+  "msg/VisualServoingTarget.msg"
+  "msg/VisualError.msg"
   "srv/DetectObjects.srv"
-  DEPENDENCIES sensor_msgs
+  DEPENDENCIES sensor_msgs std_msgs geometry_msgs
 )
 
 ament_export_dependencies(rosidl_default_runtime)

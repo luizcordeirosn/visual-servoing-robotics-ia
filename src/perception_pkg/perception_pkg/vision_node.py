@@ -1,8 +1,10 @@
+from functools import partial
+
 import rclpy
-from cv_bridge import CvBridge
 from rclpy.node import Node
 from sensor_msgs.msg import Image
 
+from visual_servoing_interfaces.msg import VisualServoingTarget
 from visual_servoing_interfaces.srv import DetectObjects
 
 
@@ -10,17 +12,22 @@ class VisionNode(Node):
     def __init__(self):
         super().__init__("vision_node")
 
+        self._target_image = None
+        self._desired_point = None
+
         self._subscription = self.create_subscription(
             Image,
             "/basic_camera",
             self.image_callback,
-            10,
+            1,
         )
 
         self._client = self.create_client(
             DetectObjects,
             "detect_objects",
         )
+
+        self._publisher = self.create_publisher(VisualServoingTarget, "/vs_target", 1)
 
         self.get_logger().info("VisionNode has been started.")
 
@@ -31,13 +38,19 @@ class VisionNode(Node):
         if not self._client.service_is_ready():
             return
 
+        if self._target_image is None:
+            self._target_image = msg
+            self.get_logger().info("Target image set for detection.")
+
         request = DetectObjects.Request()
         request.image = msg
 
         future = self._client.call_async(request)
-        future.add_done_callback(self.handle_detection_response)
+        future.add_done_callback(
+            partial(self.handle_detection_response, request=request)
+        )
 
-    def handle_detection_response(self, future):
+    def handle_detection_response(self, future, request):
         try:
             response = future.result()
 
@@ -49,6 +62,24 @@ class VisionNode(Node):
                     f"({det.confidence:.2f}) "
                     f"center=({det.center_x:.1f}, {det.center_y:.1f})"
                 )
+
+            if self._desired_point is None:
+                self._desired_point = (det.center_x, det.center_y)
+            else:
+                current_point = (det.center_x, det.center_y)
+                self.get_logger().info(
+                    f"Current Point: {current_point}, Desired Point: {self._desired_point}"
+                )
+
+                msg = VisualServoingTarget()
+                msg.image_ref = self._target_image
+                msg.image_current = request.image
+                msg.desired_x = self._desired_point[0]
+                msg.desired_y = self._desired_point[1]
+                msg.current_x = det.center_x
+                msg.current_y = det.center_y
+
+                self._publisher.publish(msg)
 
         except Exception as e:
             self.get_logger().error(f"Service call failed: {e}")

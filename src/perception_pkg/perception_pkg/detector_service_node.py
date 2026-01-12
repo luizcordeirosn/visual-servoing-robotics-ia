@@ -14,6 +14,8 @@ class DetectorServiceNode(Node):
     def __init__(self):
         super().__init__("detector_service")
 
+        self._img_test = None
+
         self._bridge = CvBridge()
 
         model_path = "weights"
@@ -34,7 +36,11 @@ class DetectorServiceNode(Node):
         try:
             frame = self._bridge.imgmsg_to_cv2(request.image, desired_encoding="bgr8")
 
-            img_test = cv2.imread("assets/image.jpeg")
+            if self._img_test is None:
+                self._img_test = cv2.imread("assets/image.jpeg")
+                img_test = cv2.imread("assets/image.jpeg")
+            else:
+                img_test = cv2.imread("assets/current_image.jpeg")
 
             results = self.model(img_test, conf=0.5, verbose=False)
 
