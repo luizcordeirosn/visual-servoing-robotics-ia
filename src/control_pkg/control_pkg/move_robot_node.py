@@ -16,9 +16,10 @@ class MoveRobotNode(Node):
         super().__init__("move_robot_node")
 
         self._current_joint_state = JointState()
+
         self._got_initial_pose = False
-        self._kp_m_per_pixel = 10**-3
         self._is_processing = False
+        self._kp = 10**-3
 
         self._fk_client = self.create_client(GetPositionFK, "/compute_fk")
 
@@ -81,8 +82,8 @@ class MoveRobotNode(Node):
                 target_pose.header.frame_id = "base_link"
                 target_pose.pose = current_pose.pose
 
-                delta_x = visual_msg.error_u * self._kp_m_per_pixel
-                delta_y = visual_msg.error_v * self._kp_m_per_pixel
+                delta_x = visual_msg.error_u * self._kp
+                delta_y = visual_msg.error_v * self._kp
 
                 target_pose.pose.position.x += delta_x
                 target_pose.pose.position.y += delta_y
