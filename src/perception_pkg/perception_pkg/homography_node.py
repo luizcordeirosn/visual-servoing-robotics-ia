@@ -42,8 +42,8 @@ class HomographyNode(Node):
     def update_homography(self, img_ref, current_img):
         orb = cv2.ORB_create(nfeatures=1000)
 
-        img_ref = cv2.imread("assets/image.jpeg")
-        current_img = cv2.imread("assets/current_image.jpeg")
+        # img_ref = cv2.imread("assets/image.jpeg")
+        # current_img = cv2.imread("assets/current_image.jpeg")
 
         kp1, des1 = orb.detectAndCompute(img_ref, None)
         kp2, des2 = orb.detectAndCompute(current_img, None)
@@ -97,7 +97,7 @@ def main(args=None):
     try:
         rclpy.spin(homograpy)
     except KeyboardInterrupt:
-        homograpy.get_logger().info("HomographyNode interrompido pelo usuário.")
+        homograpy.get_logger().info("HomographyNode interrupted by user.")
     finally:
         rclpy.shutdown()
 

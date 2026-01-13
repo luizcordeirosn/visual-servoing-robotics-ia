@@ -38,10 +38,6 @@ class VisionNode(Node):
         if not self._client.service_is_ready():
             return
 
-        if self._target_image is None:
-            self._target_image = msg
-            self.get_logger().info("Target image set for detection.")
-
         request = DetectObjects.Request()
         request.image = msg
 
@@ -53,24 +49,18 @@ class VisionNode(Node):
     def handle_detection_response(self, future, request):
         try:
             response = future.result()
+            if not response.detections:
+                return
 
-            self.get_logger().info(f"Received {len(response.detections)} detections")
+            det = max(response.detections, key=lambda x: x.confidence)
 
-            for det in response.detections:
-                self.get_logger().info(
-                    f"{det.name} "
-                    f"({det.confidence:.2f}) "
-                    f"center=({det.center_x:.1f}, {det.center_y:.1f})"
-                )
-
-            if self._desired_point is None:
+            if self._target_image is None and det.confidence > 0.7:
+                self._target_image = request.image
                 self._desired_point = (det.center_x, det.center_y)
-            else:
-                current_point = (det.center_x, det.center_y)
-                self.get_logger().info(
-                    f"Current Point: {current_point}, Desired Point: {self._desired_point}"
-                )
+                self.get_logger().info(f"Target FIXED at {self._desired_point}")
+                return
 
+            if self._target_image is not None:
                 msg = VisualServoingTarget()
                 msg.image_ref = self._target_image
                 msg.image_current = request.image

@@ -19,7 +19,9 @@ class MoveRobotNode(Node):
 
         self._got_initial_pose = False
         self._is_processing = False
-        self._kp = 10**-3
+        self._kp = 10**-4
+        self._initial_joints = [0.0, 0.0, 0.0, 1.57 / 2, 1.57, 0.0]
+        self._moved_to_start = False
 
         self._fk_client = self.create_client(GetPositionFK, "/compute_fk")
 
@@ -44,6 +46,11 @@ class MoveRobotNode(Node):
 
         self._current_joint_state = msg
         self._got_initial_pose = True
+
+        if not self._moved_to_start:
+            self.get_logger().info("Moving to initial homing position...")
+            self.send_trajectory(self._initial_joints)
+            self._moved_to_start = True
 
     def visual_error_callback(self, msg):
         if not self._got_initial_pose:
@@ -70,23 +77,21 @@ class MoveRobotNode(Node):
 
             if resp and resp.pose_stamped:
                 current_pose = resp.pose_stamped[0]
-                curr_x = current_pose.pose.position.x
-                curr_y = current_pose.pose.position.y
-                curr_z = current_pose.pose.position.z
-
-                self.get_logger().info(
-                    f"Current Pose -> X: {curr_x:.4f}, Y: {curr_y:.4f}, Z: {curr_z:.4f}"
-                )
 
                 target_pose = PoseStamped()
                 target_pose.header.frame_id = "base_link"
-                target_pose.pose = current_pose.pose
 
-                delta_x = visual_msg.error_u * self._kp
-                delta_y = visual_msg.error_v * self._kp
+                target_pose.pose.position.z = 0.45
+                target_pose.pose.orientation.x = 0.0
+                target_pose.pose.orientation.y = 1.0
+                target_pose.pose.orientation.z = 0.0
+                target_pose.pose.orientation.w = 0.0
 
-                target_pose.pose.position.x += delta_x
-                target_pose.pose.position.y += delta_y
+                delta_x = visual_msg.error_v * self._kp
+                delta_y = visual_msg.error_u * self._kp
+
+                target_pose.pose.position.x = current_pose.pose.position.x - delta_x
+                target_pose.pose.position.y = current_pose.pose.position.y + delta_y
 
                 self.get_logger().info(
                     f"Applying Delta -> dX: {delta_x:.6f}, dY: {delta_y:.6f}"
@@ -97,12 +102,10 @@ class MoveRobotNode(Node):
 
                 self.call_ik(target_pose)
             else:
-                self.get_logger().error(
-                    "FK response is empty or invalid. Check your link_names and MoveIt state."
-                )
+                self.get_logger().error("FK response empty.")
 
         except Exception as e:
-            self.get_logger().error(f"Exception in FK callback: {str(e)}")
+            self.get_logger().error(f"Exception: {str(e)}")
 
     def call_ik(self, target_pose):
         ik_request = GetPositionIK.Request()
@@ -133,9 +136,11 @@ class MoveRobotNode(Node):
 
         point = JointTrajectoryPoint()
         point.positions = list(positions)
-        point.time_from_start = Duration(sec=0, nanosec=100000000)
+        point.time_from_start = Duration(sec=0, nanosec=10**9)
 
         msg.points.append(point)
+
+        self.get_logger().info(f"Publishing trajectory to: {point.positions}")
 
         self._joint_trajectory_publisher.publish(msg)
 
