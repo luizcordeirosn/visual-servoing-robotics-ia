@@ -84,6 +84,10 @@ class HomographyNode(Node):
         p = np.array([[current_point_B]], dtype="float32")
         projected_p = cv2.perspectiveTransform(p, self._H)[0][0]
 
+        self.get_logger().info(
+            f"Projected P: {projected_p}, Desired A: {desired_point_A}"
+        )
+
         error_x = projected_p[0] - desired_point_A[0]
         error_y = projected_p[1] - desired_point_A[1]
 

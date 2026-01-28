@@ -34,6 +34,8 @@ class MoveRobotNode(Node):
             JointState, "/joint_states", self.joint_state_callback, 1
         )
 
+        self.timer = self.create_timer(0.02, self.stop_robot)
+
         self.get_logger().info("MoveRobotNode has been started.")
 
     def joint_state_callback(self, msg):
@@ -52,19 +54,19 @@ class MoveRobotNode(Node):
         if not self._got_initial_pose:
             return
 
-        tolerance = 2.0
-        if abs(msg.error_u) < tolerance and abs(msg.error_v) < tolerance:
-            self.stop_robot()
-            return
+        # tolerance = 2.0
+        # if abs(msg.error_u) < tolerance and abs(msg.error_v) < tolerance:
+        #     self.stop_robot()
+        #     return
 
         self.get_logger().info(f"Visual Error: U={msg.error_u}, V={msg.error_v}")
 
         twist_msg = TwistStamped()
         twist_msg.header.stamp = self.get_clock().now().to_msg()
-        twist_msg.header.frame_id = "base_link"
+        twist_msg.header.frame_id = "basic_camera_link"
 
-        twist_msg.twist.linear.x = -msg.error_v * self._kp
-        twist_msg.twist.linear.y = msg.error_u * self._kp
+        twist_msg.twist.linear.x = msg.error_v * self._kp
+        twist_msg.twist.linear.y = -msg.error_u * self._kp
         twist_msg.twist.linear.z = 0.0
 
         twist_msg.twist.angular.x = 0.0
@@ -90,7 +92,7 @@ class MoveRobotNode(Node):
     def stop_robot(self):
         msg = TwistStamped()
         msg.header.stamp = self.get_clock().now().to_msg()
-        msg.header.frame_id = "base_link"
+        msg.header.frame_id = "basic_camera_link"
         self._servo_publisher.publish(msg)
 
 
