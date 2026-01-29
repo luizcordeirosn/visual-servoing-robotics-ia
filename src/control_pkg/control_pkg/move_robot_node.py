@@ -14,10 +14,14 @@ class MoveRobotNode(Node):
 
         self._current_joint_state = JointState()
 
-        self._kp = 10**-1
+        self._kp = 0.5
         self._initial_joints = [0.0, 0.0, 0.0, 1.57 / 2, 1.57, 0.0]
         self._got_initial_pose = False
         self._moved_to_start = False
+
+        self._smooth_error_u = 0.0
+        self._smooth_error_v = 0.0
+        self._alpha = 0.2
 
         self._servo_publisher = self.create_publisher(
             TwistStamped, "/servo_node/delta_twist_cmds", 1
@@ -33,8 +37,6 @@ class MoveRobotNode(Node):
         self._joint_state_subscriber = self.create_subscription(
             JointState, "/joint_states", self.joint_state_callback, 1
         )
-
-        self.timer = self.create_timer(0.02, self.stop_robot)
 
         self.get_logger().info("MoveRobotNode has been started.")
 
@@ -54,24 +56,31 @@ class MoveRobotNode(Node):
         if not self._got_initial_pose:
             return
 
-        # tolerance = 2.0
-        # if abs(msg.error_u) < tolerance and abs(msg.error_v) < tolerance:
-        #     self.stop_robot()
-        #     return
+        tolerance = 2.0
+        if abs(msg.error_u) < tolerance and abs(msg.error_v) < tolerance:
+            self.stop_robot()
+            return
 
         self.get_logger().info(f"Visual Error: U={msg.error_u}, V={msg.error_v}")
+
+        max_velocity = 0.2
+
+        self._smooth_error_u = (self._alpha * msg.error_u) + (
+            1.0 - self._alpha
+        ) * self._smooth_error_u
+        self._smooth_error_v = (self._alpha * msg.error_v) + (
+            1.0 - self._alpha
+        ) * self._smooth_error_v
+
+        vx = self._smooth_error_v * self._kp
+        vy = -self._smooth_error_u * self._kp
 
         twist_msg = TwistStamped()
         twist_msg.header.stamp = self.get_clock().now().to_msg()
         twist_msg.header.frame_id = "basic_camera_link"
 
-        twist_msg.twist.linear.x = msg.error_v * self._kp
-        twist_msg.twist.linear.y = -msg.error_u * self._kp
-        twist_msg.twist.linear.z = 0.0
-
-        twist_msg.twist.angular.x = 0.0
-        twist_msg.twist.angular.y = 0.0
-        twist_msg.twist.angular.z = 0.0
+        twist_msg.twist.linear.x = min(vx, max_velocity)
+        twist_msg.twist.linear.y = min(vy, max_velocity)
 
         self._servo_publisher.publish(twist_msg)
 
@@ -90,6 +99,9 @@ class MoveRobotNode(Node):
         self._joint_trajectory_publisher.publish(msg)
 
     def stop_robot(self):
+        self._smooth_error_u = 0.0
+        self._smooth_error_v = 0.0
+
         msg = TwistStamped()
         msg.header.stamp = self.get_clock().now().to_msg()
         msg.header.frame_id = "basic_camera_link"
