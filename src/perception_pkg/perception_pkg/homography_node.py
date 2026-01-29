@@ -40,10 +40,7 @@ class HomographyNode(Node):
                 self._publisher.publish(error_msg)
 
     def update_homography(self, img_ref, current_img):
-        orb = cv2.ORB_create(nfeatures=1000)
-
-        # img_ref = cv2.imread("assets/image.jpeg")
-        # current_img = cv2.imread("assets/current_image.jpeg")
+        orb = cv2.ORB_create(nfeatures=2000)
 
         kp1, des1 = orb.detectAndCompute(img_ref, None)
         kp2, des2 = orb.detectAndCompute(current_img, None)
