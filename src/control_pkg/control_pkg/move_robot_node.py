@@ -15,7 +15,7 @@ class MoveRobotNode(Node):
 
         self._current_joint_state = JointState()
 
-        self._kp = 1
+        self._kp = 1.5
         self._initial_joints = [0.0, 0.0, 0.0, 1.57 / 2, 1.57, 0.0]
         self._got_initial_pose = False
         self._moved_to_start = False
@@ -23,6 +23,9 @@ class MoveRobotNode(Node):
         self._smooth_error_u = 0.0
         self._smooth_error_v = 0.0
         self._alpha = 0.5
+
+        self._last_error_u = 0.0
+        self._last_error_v = 0.0
 
         self._servo_publisher = self.create_publisher(
             TwistStamped, "/servo_node/delta_twist_cmds", 1
@@ -57,14 +60,29 @@ class MoveRobotNode(Node):
         if not self._got_initial_pose:
             return
 
-        tolerance = 0.5
+        if hasattr(self, "_last_error_u"):
+            diff_u = abs(msg.error_u - self._last_error_u)
+            diff_v = abs(msg.error_v - self._last_error_v)
+            if diff_u > 30.0 or diff_v > 30.0:
+                self.get_logger().warn(
+                    f"Salto abrupto! U_diff: {diff_u:.2f}, V_diff: {diff_v:.2f}. Ignorando frame."
+                )
+                return
+
+        self._last_error_u = msg.error_u
+        self._last_error_v = msg.error_v
+
+        tolerance = 1.25
         if abs(msg.error_u) < tolerance and abs(msg.error_v) < tolerance:
-            self.stop_robot()
+            self.reset_control()
+            self.get_logger().info(
+                f"Target reached. Robot stopped by tolerance (Error: U={msg.error_u:.2f}, V={msg.error_v:.2f})"
+            )
             return
 
         self.get_logger().info(f"Visual Error: U={msg.error_u}, V={msg.error_v}")
 
-        max_velocity = 0.2
+        max_velocity = 2
 
         self._smooth_error_u = (
             self._alpha * msg.error_u + (1.0 - self._alpha) * self._smooth_error_u
@@ -73,8 +91,8 @@ class MoveRobotNode(Node):
             self._alpha * msg.error_v + (1.0 - self._alpha) * self._smooth_error_v
         )
 
-        vx = np.clip(-self._smooth_error_v * self._kp, -max_velocity, max_velocity)
-        vy = np.clip(self._smooth_error_u * self._kp, -max_velocity, max_velocity)
+        vx = np.clip(self._smooth_error_v * self._kp, -max_velocity, max_velocity)
+        vy = np.clip(-self._smooth_error_u * self._kp, -max_velocity, max_velocity)
 
         twist_msg = TwistStamped()
         twist_msg.header.stamp = self.get_clock().now().to_msg()
@@ -84,6 +102,9 @@ class MoveRobotNode(Node):
         twist_msg.twist.linear.y = np.clip(vy, -max_velocity, max_velocity)
 
         self._servo_publisher.publish(twist_msg)
+
+        # for _ in range(1):
+        #     self.reset_control()
 
     def send_trajectory(self, positions):
         msg = JointTrajectory()
@@ -99,10 +120,15 @@ class MoveRobotNode(Node):
 
         self._joint_trajectory_publisher.publish(msg)
 
-    def stop_robot(self):
+    def reset_control(self):
         self._smooth_error_u = 0.0
         self._smooth_error_v = 0.0
+        self._last_error_u = 0.0
+        self._last_error_v = 0.0
 
+        self.stop_robot()
+
+    def stop_robot(self):
         msg = TwistStamped()
         msg.header.stamp = self.get_clock().now().to_msg()
         msg.header.frame_id = "basic_camera_link"
