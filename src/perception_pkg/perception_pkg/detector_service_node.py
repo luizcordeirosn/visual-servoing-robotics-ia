@@ -36,12 +36,6 @@ class DetectorServiceNode(Node):
         try:
             frame = self._bridge.imgmsg_to_cv2(request.image, desired_encoding="bgr8")
 
-            # if self._img_test is None:
-            #     self._img_test = cv2.imread("assets/image.jpeg")
-            #     img_test = cv2.imread("assets/image.jpeg")
-            # else:
-            #     img_test = cv2.imread("assets/current_image.jpeg")
-
             results = self.model(frame, conf=0.5, verbose=False)
 
             cv2.imshow("Current Frame", frame)

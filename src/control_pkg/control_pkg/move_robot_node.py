@@ -1,7 +1,9 @@
+import numpy as np
 import rclpy
 from builtin_interfaces.msg import Duration
 from geometry_msgs.msg import TwistStamped
 from rclpy.node import Node
+from rclpy.qos import HistoryPolicy, QoSProfile, ReliabilityPolicy
 from sensor_msgs.msg import JointState
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
@@ -12,16 +14,20 @@ class MoveRobotNode(Node):
     def __init__(self):
         super().__init__("move_robot_node")
 
-        self._current_joint_state = JointState()
-
-        self._kp = 0.5
-        self._initial_joints = [0.0, 0.0, 0.0, 1.57 / 2, 1.57, 0.0]
-        self._got_initial_pose = False
-        self._moved_to_start = False
+        self._kp = 15.0
+        self._alpha = 0.5
+        self._tolerance = 1.25
 
         self._smooth_error_u = 0.0
         self._smooth_error_v = 0.0
-        self._alpha = 0.2
+        self._last_error_u = 0.0
+        self._last_error_v = 0.0
+
+        self._current_joint_state = JointState()
+        self._initial_joints = [0.0, 0.0, 0.0, 1.57 / 2, 1.57, 0.0]
+
+        self._got_initial_pose = False
+        self._moved_to_start = False
 
         self._servo_publisher = self.create_publisher(
             TwistStamped, "/servo_node/delta_twist_cmds", 1
@@ -31,8 +37,14 @@ class MoveRobotNode(Node):
             JointTrajectory, "/denso_joint_trajectory_controller/joint_trajectory", 1
         )
 
+        qos_profile = QoSProfile(
+            reliability=ReliabilityPolicy.BEST_EFFORT,
+            history=HistoryPolicy.KEEP_LAST,
+            depth=1,
+        )
+
         self._subscriber = self.create_subscription(
-            VisualError, "/vs_error", self.visual_error_callback, 1
+            VisualError, "/vs_error", self.visual_error_callback, qos_profile
         )
         self._joint_state_subscriber = self.create_subscription(
             JointState, "/joint_states", self.joint_state_callback, 1
@@ -56,31 +68,46 @@ class MoveRobotNode(Node):
         if not self._got_initial_pose:
             return
 
-        tolerance = 2.0
+        if hasattr(self, "_last_error_u"):
+            diff_u = abs(msg.error_u - self._last_error_u)
+            diff_v = abs(msg.error_v - self._last_error_v)
+            if diff_u > 30.0 or diff_v > 30.0:
+                self.get_logger().warn(
+                    f"Spike Rates! U_diff: {diff_u:.2f}, V_diff: {diff_v:.2f}. Frame has been ignored."
+                )
+                return
+
+        self._last_error_u = msg.error_u
+        self._last_error_v = msg.error_v
+
+        tolerance = 1.0
         if abs(msg.error_u) < tolerance and abs(msg.error_v) < tolerance:
-            self.stop_robot()
+            self.reset_control()
+            self.get_logger().info(
+                f"Target reached. Robot stopped by tolerance (Error: U={msg.error_u:.2f}, V={msg.error_v:.2f})"
+            )
             return
 
         self.get_logger().info(f"Visual Error: U={msg.error_u}, V={msg.error_v}")
 
-        max_velocity = 0.2
+        max_velocity = 2
 
-        self._smooth_error_u = (self._alpha * msg.error_u) + (
-            1.0 - self._alpha
-        ) * self._smooth_error_u
-        self._smooth_error_v = (self._alpha * msg.error_v) + (
-            1.0 - self._alpha
-        ) * self._smooth_error_v
+        self._smooth_error_u = (
+            self._alpha * msg.error_u + (1.0 - self._alpha) * self._smooth_error_u
+        )
+        self._smooth_error_v = (
+            self._alpha * msg.error_v + (1.0 - self._alpha) * self._smooth_error_v
+        )
 
-        vx = self._smooth_error_v * self._kp
-        vy = -self._smooth_error_u * self._kp
+        vx = np.clip(self._smooth_error_v * self._kp, -max_velocity, max_velocity)
+        vy = np.clip(-self._smooth_error_u * self._kp, -max_velocity, max_velocity)
 
         twist_msg = TwistStamped()
         twist_msg.header.stamp = self.get_clock().now().to_msg()
         twist_msg.header.frame_id = "basic_camera_link"
 
-        twist_msg.twist.linear.x = min(vx, max_velocity)
-        twist_msg.twist.linear.y = min(vy, max_velocity)
+        twist_msg.twist.linear.x = np.clip(vx, -max_velocity, max_velocity)
+        twist_msg.twist.linear.y = np.clip(vy, -max_velocity, max_velocity)
 
         self._servo_publisher.publish(twist_msg)
 
@@ -98,10 +125,15 @@ class MoveRobotNode(Node):
 
         self._joint_trajectory_publisher.publish(msg)
 
-    def stop_robot(self):
+    def reset_control(self):
         self._smooth_error_u = 0.0
         self._smooth_error_v = 0.0
+        self._last_error_u = 0.0
+        self._last_error_v = 0.0
 
+        self.stop_robot()
+
+    def stop_robot(self):
         msg = TwistStamped()
         msg.header.stamp = self.get_clock().now().to_msg()
         msg.header.frame_id = "basic_camera_link"
