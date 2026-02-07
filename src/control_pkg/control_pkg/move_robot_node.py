@@ -3,6 +3,7 @@ import rclpy
 from builtin_interfaces.msg import Duration
 from geometry_msgs.msg import TwistStamped
 from rclpy.node import Node
+from rclpy.qos import HistoryPolicy, QoSProfile, ReliabilityPolicy
 from sensor_msgs.msg import JointState
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
@@ -13,19 +14,20 @@ class MoveRobotNode(Node):
     def __init__(self):
         super().__init__("move_robot_node")
 
-        self._current_joint_state = JointState()
-
-        self._kp = 1.5
-        self._initial_joints = [0.0, 0.0, 0.0, 1.57 / 2, 1.57, 0.0]
-        self._got_initial_pose = False
-        self._moved_to_start = False
+        self._kp = 15.0
+        self._alpha = 0.5
+        self._tolerance = 1.25
 
         self._smooth_error_u = 0.0
         self._smooth_error_v = 0.0
-        self._alpha = 0.5
-
         self._last_error_u = 0.0
         self._last_error_v = 0.0
+
+        self._current_joint_state = JointState()
+        self._initial_joints = [0.0, 0.0, 0.0, 1.57 / 2, 1.57, 0.0]
+
+        self._got_initial_pose = False
+        self._moved_to_start = False
 
         self._servo_publisher = self.create_publisher(
             TwistStamped, "/servo_node/delta_twist_cmds", 1
@@ -35,8 +37,14 @@ class MoveRobotNode(Node):
             JointTrajectory, "/denso_joint_trajectory_controller/joint_trajectory", 1
         )
 
+        qos_profile = QoSProfile(
+            reliability=ReliabilityPolicy.BEST_EFFORT,
+            history=HistoryPolicy.KEEP_LAST,
+            depth=1,
+        )
+
         self._subscriber = self.create_subscription(
-            VisualError, "/vs_error", self.visual_error_callback, 1
+            VisualError, "/vs_error", self.visual_error_callback, qos_profile
         )
         self._joint_state_subscriber = self.create_subscription(
             JointState, "/joint_states", self.joint_state_callback, 1
@@ -65,14 +73,14 @@ class MoveRobotNode(Node):
             diff_v = abs(msg.error_v - self._last_error_v)
             if diff_u > 30.0 or diff_v > 30.0:
                 self.get_logger().warn(
-                    f"Salto abrupto! U_diff: {diff_u:.2f}, V_diff: {diff_v:.2f}. Ignorando frame."
+                    f"Spike Rates! U_diff: {diff_u:.2f}, V_diff: {diff_v:.2f}. Frame has been ignored."
                 )
                 return
 
         self._last_error_u = msg.error_u
         self._last_error_v = msg.error_v
 
-        tolerance = 1.25
+        tolerance = 1.0
         if abs(msg.error_u) < tolerance and abs(msg.error_v) < tolerance:
             self.reset_control()
             self.get_logger().info(
@@ -102,9 +110,6 @@ class MoveRobotNode(Node):
         twist_msg.twist.linear.y = np.clip(vy, -max_velocity, max_velocity)
 
         self._servo_publisher.publish(twist_msg)
-
-        # for _ in range(1):
-        #     self.reset_control()
 
     def send_trajectory(self, positions):
         msg = JointTrajectory()
