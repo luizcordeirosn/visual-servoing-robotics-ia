@@ -8,7 +8,7 @@ def main():
     detector = DetectorService()
     geometry = GeometryService()
 
-    img = cv2.imread(r"assets\image.jpeg")
+    img = cv2.imread(r"assets/image.jpeg")
 
     results = detector.detect(img)
 
