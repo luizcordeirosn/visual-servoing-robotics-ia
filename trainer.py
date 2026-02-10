@@ -9,7 +9,7 @@ def main():
 
     model.train(
         data=data_yaml,
-        epochs=10,
+        epochs=100,
         imgsz=640,
         batch=16,
         device=0,

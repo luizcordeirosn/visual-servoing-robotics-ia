@@ -1,0 +1,15 @@
+services:
+  yolo-trainer:
+    build: .
+    container_name: yolo_obb_trainer
+    privileged: true
+    volumes:
+      - .:/app
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu] 
+    network_mode: host
