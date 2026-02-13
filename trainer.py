@@ -10,7 +10,7 @@ def main():
 
     model.train(
         data=data_yaml,
-        projects="visual-servoing-obb",
+        project="visual-servoing-obb",
         epochs=100,
         imgsz=640,
         batch=16,
