@@ -99,15 +99,16 @@ class MoveRobotNode(Node):
             self._alpha * msg.error_v + (1.0 - self._alpha) * self._smooth_error_v
         )
 
-        vx = np.clip(self._smooth_error_v * self._kp, -max_velocity, max_velocity)
-        vy = np.clip(-self._smooth_error_u * self._kp, -max_velocity, max_velocity)
-
         twist_msg = TwistStamped()
         twist_msg.header.stamp = self.get_clock().now().to_msg()
         twist_msg.header.frame_id = "basic_camera_link"
 
-        twist_msg.twist.linear.x = np.clip(vx, -max_velocity, max_velocity)
-        twist_msg.twist.linear.y = np.clip(vy, -max_velocity, max_velocity)
+        twist_msg.twist.linear.x = np.clip(
+            self._smooth_error_u * self._kp, -max_velocity, max_velocity
+        )
+        twist_msg.twist.linear.y = np.clip(
+            self._smooth_error_v * self._kp, -max_velocity, max_velocity
+        )
 
         self._servo_publisher.publish(twist_msg)
 

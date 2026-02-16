@@ -15,6 +15,7 @@ class DetectorServiceNode(Node):
         super().__init__("detector_service")
 
         self._img_test = None
+        self._target_detection = []
 
         self._bridge = CvBridge()
 
@@ -35,11 +36,9 @@ class DetectorServiceNode(Node):
     def detect_callback(self, request, response):
         try:
             frame = self._bridge.imgmsg_to_cv2(request.image, desired_encoding="bgr8")
+            edited_frame = frame.copy()
 
             results = self.model(frame, conf=0.5, verbose=False)
-
-            cv2.imshow("Current Frame", frame)
-            cv2.waitKey(1)
 
             for r in results:
                 for box in r.boxes:
@@ -62,6 +61,27 @@ class DetectorServiceNode(Node):
                     det.confidence = float(box.conf[0])
 
                     response.detections.append(det)
+
+                    if self._target_detection == []:
+                        self._target_detection = [cx, cy]
+                        self.get_logger().info(
+                            f"Target FIXED: {det.name} at ({det.center_x}, {det.center_y})"
+                        )
+
+                    cv2.circle(
+                        edited_frame,
+                        (
+                            int(self._target_detection[0]),
+                            int(self._target_detection[1]),
+                        ),
+                        5,
+                        (255, 0, 0),
+                        -1,
+                    )
+                    cv2.circle(edited_frame, (int(cx), int(cy)), 5, (0, 255, 0), -1)
+
+            cv2.imshow("Current Frame", edited_frame)
+            cv2.waitKey(1)
 
             self.get_logger().info(f"Returned {len(response.detections)} detections")
 
