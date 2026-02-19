@@ -14,9 +14,10 @@ class MoveRobotNode(Node):
     def __init__(self):
         super().__init__("move_robot_node")
 
-        self._kp = 15.0
+        self._kp = 1.0
         self._alpha = 0.5
-        self._tolerance = 1.25
+        self._max_velocity = 0.2
+        self._tolerance = 0.25
 
         self._smooth_error_u = 0.0
         self._smooth_error_v = 0.0
@@ -24,7 +25,7 @@ class MoveRobotNode(Node):
         self._last_error_v = 0.0
 
         self._current_joint_state = JointState()
-        self._initial_joints = [0.0, 0.0, 0.0, 1.57 / 2, 1.57, 0.0]
+        self._initial_joints = [0.0, -0.5, 0.0, 0.75, 1.2, 0.0]
 
         self._got_initial_pose = False
         self._moved_to_start = False
@@ -80,8 +81,7 @@ class MoveRobotNode(Node):
         self._last_error_u = msg.error_u
         self._last_error_v = msg.error_v
 
-        tolerance = 1.0
-        if abs(msg.error_u) < tolerance and abs(msg.error_v) < tolerance:
+        if abs(msg.error_u) < self._tolerance and abs(msg.error_v) < self._tolerance:
             self.reset_control()
             self.get_logger().info(
                 f"Target reached. Robot stopped by tolerance (Error: U={msg.error_u:.2f}, V={msg.error_v:.2f})"
@@ -89,8 +89,6 @@ class MoveRobotNode(Node):
             return
 
         self.get_logger().info(f"Visual Error: U={msg.error_u}, V={msg.error_v}")
-
-        max_velocity = 2
 
         self._smooth_error_u = (
             self._alpha * msg.error_u + (1.0 - self._alpha) * self._smooth_error_u
@@ -103,11 +101,11 @@ class MoveRobotNode(Node):
         twist_msg.header.stamp = self.get_clock().now().to_msg()
         twist_msg.header.frame_id = "basic_camera_link"
 
-        twist_msg.twist.linear.x = np.clip(
-            self._smooth_error_u * self._kp, -max_velocity, max_velocity
-        )
         twist_msg.twist.linear.y = np.clip(
-            self._smooth_error_v * self._kp, -max_velocity, max_velocity
+            self._smooth_error_u * self._kp, -self._max_velocity, self._max_velocity
+        )
+        twist_msg.twist.linear.z = np.clip(
+            self._smooth_error_v * self._kp, -self._max_velocity, self._max_velocity
         )
 
         self._servo_publisher.publish(twist_msg)
