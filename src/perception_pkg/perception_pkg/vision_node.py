@@ -13,6 +13,7 @@ class VisionNode(Node):
         super().__init__("vision_node")
 
         self._target_image = None
+        self._bounding_box_target_image = None
         self._desired_point = None
 
         self._subscription = self.create_subscription(
@@ -57,17 +58,27 @@ class VisionNode(Node):
             if self._target_image is None and det.confidence > 0.7:
                 self._target_image = request.image
                 self._desired_point = (det.center_x, det.center_y)
+                self._bounding_box_target_image = (det.x1, det.y1, det.x2, det.y2)
                 self.get_logger().info(f"Target FIXED at {self._desired_point}")
                 return
 
             if self._target_image is not None:
                 msg = VisualServoingTarget()
-                msg.image_ref = self._target_image
-                msg.image_current = request.image
-                msg.desired_x = self._desired_point[0]
-                msg.desired_y = self._desired_point[1]
-                msg.current_x = det.center_x
-                msg.current_y = det.center_y
+
+                msg.desired_x1 = self._bounding_box_target_image[0]
+                msg.desired_y1 = self._bounding_box_target_image[1]
+                msg.desired_x2 = self._bounding_box_target_image[2]
+                msg.desired_y2 = self._bounding_box_target_image[3]
+
+                msg.current_x1 = det.x1
+                msg.current_y1 = det.y1
+                msg.current_x2 = det.x2
+                msg.current_y2 = det.y2
+
+                msg.desired_cx = self._desired_point[0]
+                msg.desired_cy = self._desired_point[1]
+                msg.current_cx = det.center_x
+                msg.current_cy = det.center_y
 
                 self._publisher.publish(msg)
 
