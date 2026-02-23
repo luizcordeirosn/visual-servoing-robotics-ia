@@ -109,10 +109,10 @@ class HomographyNode(Node):
             f"Projected P: {projected_p}, Desired A: {desired_point_A}"
         )
 
-        error_x = projected_p[0] - desired_point_A[0]
-        error_y = projected_p[1] - desired_point_A[1]
+        error_x = current_point_B[0] - desired_point_A[0]
+        error_y = current_point_B[1] - desired_point_A[1]
 
-        return (error_x, error_y), projected_p
+        return (error_x, error_y), current_point_B
 
 
 def main(args=None):
