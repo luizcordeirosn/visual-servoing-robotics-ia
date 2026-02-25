@@ -1,7 +1,6 @@
 import os
 
 from ultralytics import YOLO
-from ultralytics.data.converter import yolo_bbox2segment
 
 
 def main():
@@ -11,7 +10,7 @@ def main():
     model.train(
         data=data_yaml,
         project="visual-servoing-obb",
-        epochs=100,
+        epochs=10,
         imgsz=640,
         batch=16,
         device=0,

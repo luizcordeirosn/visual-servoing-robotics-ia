@@ -31,3 +31,20 @@ class GeometryService:
         error_y = projected_p[1] - desired_point_A[1]
 
         return (error_x, error_y), projected_p
+
+    def get_obb_from_yolo(self, line):
+        parts = list(map(float, line.strip().split()))
+        if len(parts) < 3:
+            return None
+
+        class_id = int(parts[0])
+        poly_points = np.array(parts[1:]).reshape(-1, 2).astype(np.float32)
+
+        rect = cv2.minAreaRect(poly_points)
+        box = cv2.boxPoints(rect)
+
+        box = np.clip(box, 0, 1)
+
+        flat_coords = box.flatten()
+
+        return f"{class_id} " + " ".join([f"{c:.6f}" for c in flat_coords])

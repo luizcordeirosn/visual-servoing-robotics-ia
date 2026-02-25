@@ -17,7 +17,7 @@ class MoveRobotNode(Node):
         self._kp = 0.5
         self._alpha = 0.85
         self._max_velocity = 0.2
-        self._tolerance = 0.25
+        self._tolerance = 2
 
         self._smooth_error_u = 0.0
         self._smooth_error_v = 0.0
@@ -26,7 +26,7 @@ class MoveRobotNode(Node):
 
         self._current_joint_state = JointState()
         # Joint1, Joint2, Joint4, Joint5, Joint3 and Joint6
-        self._initial_joints = [0.0, -0.5, 0.0, 0.75, 1.2, 0.0]
+        self._initial_joints = [0.0, -0.5, 0.0, 1.5, 1.2, 0.0]
 
         self._got_initial_pose = False
         self._moved_to_start = False
@@ -69,18 +69,6 @@ class MoveRobotNode(Node):
     def visual_error_callback(self, msg):
         if not self._got_initial_pose:
             return
-
-        if hasattr(self, "_last_error_u"):
-            diff_u = abs(msg.error_u - self._last_error_u)
-            diff_v = abs(msg.error_v - self._last_error_v)
-            # if diff_u > 30.0 or diff_v > 30.0:
-            #     self.get_logger().warn(
-            #         f"Spike Rates! U_diff: {diff_u:.2f}, V_diff: {diff_v:.2f}. Frame has been ignored."
-            #     )
-            #     return
-
-        self._last_error_u = msg.error_u
-        self._last_error_v = msg.error_v
 
         if abs(msg.error_u) < self._tolerance and abs(msg.error_v) < self._tolerance:
             self.reset_control()

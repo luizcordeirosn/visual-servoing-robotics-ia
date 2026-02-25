@@ -12,5 +12,6 @@ runs/
 coco2017labels-segments.zip
 *.pt
 **/weights/*.pt
+visual-servoing-obb/
 
 .vscode/
