@@ -13,9 +13,14 @@ class HomographyNode(Node):
 
         self.bridge = CvBridge()
 
+        self._orb = cv2.ORB_create(nfeatures=2000)
+        self._bf = cv2.BFMatcher(cv2.NORM_HAMMING, crossCheck=False)
+        self._H = None
+
         self._subscriber = self.create_subscription(
             VisualServoingTarget, "/vs_target", self.compute_callback, 1
         )
+
         self._publisher = self.create_publisher(VisualError, "/vs_error", 1)
 
     def compute_callback(self, msg):
@@ -40,13 +45,11 @@ class HomographyNode(Node):
                 self._publisher.publish(error_msg)
 
     def update_homography(self, img_ref, current_img):
-        orb = cv2.ORB_create(nfeatures=1000)
+        gray_ref = cv2.cvtColor(img_ref, cv2.COLOR_BGR2GRAY)
+        gray_cur = cv2.cvtColor(current_img, cv2.COLOR_BGR2GRAY)
 
-        # img_ref = cv2.imread("assets/image.jpeg")
-        # current_img = cv2.imread("assets/current_image.jpeg")
-
-        kp1, des1 = orb.detectAndCompute(img_ref, None)
-        kp2, des2 = orb.detectAndCompute(current_img, None)
+        kp1, des1 = self._orb.detectAndCompute(gray_ref, None)
+        kp2, des2 = self._orb.detectAndCompute(gray_cur, None)
 
         self.get_logger().info(
             f"Keypoints in ref image: {len(kp1)}, current image: {len(kp2)}"
@@ -60,18 +63,36 @@ class HomographyNode(Node):
             self._H = None
             return None
 
-        bf = cv2.BFMatcher(cv2.NORM_HAMMING, crossCheck=True)
-        matches = bf.match(des1, des2)
+        matches = self._bf.knnMatch(des1, des2, k=2)
+        good_matches = []
+        for m_n in matches:
+            if len(m_n) == 2:
+                m, n = m_n
+                if m.distance < 0.75 * n.distance:
+                    good_matches.append(m)
 
-        if len(matches) < 4:
-            self.get_logger().warn(f"Matches insufficient: {len(matches)}")
+        if len(good_matches) < 10:
+            self.get_logger().warn(f"Insufficient matches: {len(good_matches)}")
             self._H = None
             return None
 
-        src_pts = np.float32([kp2[m.trainIdx].pt for m in matches]).reshape(-1, 1, 2)
-        dst_pts = np.float32([kp1[m.queryIdx].pt for m in matches]).reshape(-1, 1, 2)
+        src_pts = np.float32([kp2[m.trainIdx].pt for m in good_matches]).reshape(
+            -1, 1, 2
+        )
+        dst_pts = np.float32([kp1[m.queryIdx].pt for m in good_matches]).reshape(
+            -1, 1, 2
+        )
 
-        self._H, _ = cv2.findHomography(src_pts, dst_pts, cv2.RANSAC, 5.0)
+        self._H, mask = cv2.findHomography(src_pts, dst_pts, cv2.RANSAC, 5.0)
+
+        if self._H is not None:
+            inliers = np.sum(mask)
+            if inliers < 8:
+                self.get_logger().warn(
+                    "Homography rejected by RANSAC (insufficient inliers)."
+                )
+                self._H = None
+
         return self._H
 
     def compute_error(self, current_point_B, desired_point_A):
@@ -83,6 +104,10 @@ class HomographyNode(Node):
 
         p = np.array([[current_point_B]], dtype="float32")
         projected_p = cv2.perspectiveTransform(p, self._H)[0][0]
+
+        self.get_logger().info(
+            f"Projected P: {projected_p}, Desired A: {desired_point_A}"
+        )
 
         error_x = projected_p[0] - desired_point_A[0]
         error_y = projected_p[1] - desired_point_A[1]
