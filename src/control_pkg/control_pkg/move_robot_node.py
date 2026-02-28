@@ -79,6 +79,8 @@ class MoveRobotNode(Node):
 
         self.get_logger().info(f"Visual Error: U={msg.error_u}, V={msg.error_v}")
 
+        self.save_log(msg.error_u, msg.error_v)
+
         self._smooth_error_u = (
             self._alpha * -msg.error_u + (1.0 - self._alpha) * self._smooth_error_u
         )
@@ -127,6 +129,11 @@ class MoveRobotNode(Node):
         msg.header.frame_id = "basic_camera_link"
         self._servo_publisher.publish(msg)
 
+    def save_log(self, error_u, error_v):
+        with open("visual_servoing_log.txt", "a") as log_file:
+            log_file.write(
+                f"{self.get_clock().now().to_msg().sec} {error_u:.2f} {error_v:.2f}\n"
+            )
 
 def main(args=None):
     rclpy.init(args=args)
