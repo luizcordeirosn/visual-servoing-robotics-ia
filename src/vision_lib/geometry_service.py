@@ -1,4 +1,5 @@
 import cv2
+import matplotlib.pyplot as plt
 import numpy as np
 
 
@@ -48,3 +49,37 @@ class GeometryService:
         flat_coords = box.flatten()
 
         return f"{class_id} " + " ".join([f"{c:.6f}" for c in flat_coords])
+
+    def save_log(self, error_u, error_v):
+        with open("visual_servoing_log.txt", "a") as log_file:
+            log_file.write(
+                f"{self.get_clock().now().to_msg().sec} {error_u:.2f} {error_v:.2f}\n"
+            )
+
+    def read_log(self, log_file):
+        errors = []
+        with open(log_file, "r") as f:
+            for line in f:
+                parts = line.strip().split()
+                if len(parts) == 3:
+                    timestamp, error_u, error_v = parts
+                    errors.append((float(timestamp), float(error_u), float(error_v)))
+        return errors
+    
+if __name__ == "__main__":
+    geometry = GeometryService()
+    log_data = geometry.read_log("/home/luizcsneto/visual-studio-projects/visual-servoing-robotics-ia/visual_servoing_log.txt")
+    timestamps, error_us, error_vs = zip(*log_data)
+
+    plt.figure(figsize=(10, 5))
+
+    t0 = timestamps[0]
+    plt.plot([t - t0 for t in timestamps], error_us, label="Error U", color="blue")
+    plt.plot([t - t0 for t in timestamps], error_vs, label="Error V", color="orange")
+    
+    plt.xlabel("Time (s)")
+    plt.ylabel("Error (pixels)")
+    plt.title("Visual Servoing Errors Over Time")
+    plt.legend()
+    plt.grid()
+    plt.show()
