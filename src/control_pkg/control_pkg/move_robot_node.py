@@ -14,15 +14,20 @@ class MoveRobotNode(Node):
     def __init__(self):
         super().__init__("move_robot_node")
 
-        self._kp = 0.5
         self._alpha = 0.85
+
+        self._kp = 0.5
+        self._kp_depth = 0.2
+
         self._max_velocity = 0.2
+        self._max_velocity_depth = 0.1
+
         self._tolerance = 2
+        self._tolerance_depth = 0.1
 
         self._smooth_error_u = 0.0
         self._smooth_error_v = 0.0
-        self._last_error_u = 0.0
-        self._last_error_v = 0.0
+        self._smooth_error_depth = 0.0
 
         self._current_joint_state = JointState()
         # Joint1, Joint2, Joint4, Joint5, Joint3 and Joint6
@@ -70,16 +75,22 @@ class MoveRobotNode(Node):
         if not self._got_initial_pose:
             return
 
-        if abs(msg.error_u) < self._tolerance and abs(msg.error_v) < self._tolerance:
+        if (
+            abs(msg.error_u) < self._tolerance
+            and abs(msg.error_v) < self._tolerance
+            and abs(msg.error_depth) < self._tolerance_depth
+        ):
             self.reset_control()
             self.get_logger().info(
-                f"Target reached. Robot stopped by tolerance (Error: U={msg.error_u:.2f}, V={msg.error_v:.2f})"
+                f"Target reached. Robot stopped by tolerance (Error: U={msg.error_u:.2f}, V={msg.error_v:.2f}, Depth={msg.error_depth:.2f})"
             )
             return
 
-        self.get_logger().info(f"Visual Error: U={msg.error_u}, V={msg.error_v}")
+        self.get_logger().info(
+            f"Visual Error: U={msg.error_u}, V={msg.error_v}, Depth={msg.error_depth}"
+        )
 
-        self.save_log(msg.error_u, msg.error_v)
+        self.save_log(msg.error_u, msg.error_v, msg.error_depth)
 
         self._smooth_error_u = (
             self._alpha * -msg.error_u + (1.0 - self._alpha) * self._smooth_error_u
@@ -87,6 +98,9 @@ class MoveRobotNode(Node):
         self._smooth_error_v = (
             self._alpha * -msg.error_v + (1.0 - self._alpha) * self._smooth_error_v
         )
+        self._smooth_error_depth = (self._alpha * msg.error_depth) + (
+            1.0 - self._alpha
+        ) * self._smooth_error_depth
 
         twist_msg = TwistStamped()
         twist_msg.header.stamp = self.get_clock().now().to_msg()
@@ -97,6 +111,11 @@ class MoveRobotNode(Node):
         )
         twist_msg.twist.linear.z = np.clip(
             self._smooth_error_v * self._kp, -self._max_velocity, self._max_velocity
+        )
+        twist_msg.twist.linear.x = np.clip(
+            self._smooth_error_depth * self._kp_depth,
+            -self._max_velocity_depth,
+            self._max_velocity_depth,
         )
 
         self._servo_publisher.publish(twist_msg)
@@ -118,8 +137,7 @@ class MoveRobotNode(Node):
     def reset_control(self):
         self._smooth_error_u = 0.0
         self._smooth_error_v = 0.0
-        self._last_error_u = 0.0
-        self._last_error_v = 0.0
+        self._smooth_error_depth = 0.0
 
         self.stop_robot()
 
@@ -129,11 +147,12 @@ class MoveRobotNode(Node):
         msg.header.frame_id = "basic_camera_link"
         self._servo_publisher.publish(msg)
 
-    def save_log(self, error_u, error_v):
+    def save_log(self, error_u, error_v, error_depth):
         with open("visual_servoing_log.txt", "a") as log_file:
             log_file.write(
-                f"{self.get_clock().now().to_msg().sec} {error_u:.2f} {error_v:.2f}\n"
+                f"{self.get_clock().now().to_msg().sec} {error_u:.2f} {error_v:.2f} {error_depth:.2f}\n"
             )
+
 
 def main(args=None):
     rclpy.init(args=args)
