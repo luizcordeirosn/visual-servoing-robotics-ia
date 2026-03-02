@@ -61,22 +61,32 @@ class GeometryService:
         with open(log_file, "r") as f:
             for line in f:
                 parts = line.strip().split()
-                if len(parts) == 3:
-                    timestamp, error_u, error_v = parts
-                    errors.append((float(timestamp), float(error_u), float(error_v)))
+                if len(parts) == 4:
+                    timestamp, error_u, error_v, error_depth = parts
+                    errors.append(
+                        (
+                            float(timestamp),
+                            float(error_u),
+                            float(error_v),
+                            float(error_depth),
+                        )
+                    )
         return errors
-    
+
+
 if __name__ == "__main__":
     geometry = GeometryService()
-    log_data = geometry.read_log("/home/luizcsneto/visual-studio-projects/visual-servoing-robotics-ia/visual_servoing_log.txt")
-    timestamps, error_us, error_vs = zip(*log_data)
+    log_data = geometry.read_log(
+        "/home/lcsn/visual-studio-projects/visual-servoing-robotics-ia/visual_servoing_log.txt"
+    )
+    timestamps, error_us, error_vs, error_de = zip(*log_data)
 
     plt.figure(figsize=(10, 5))
 
     t0 = timestamps[0]
     plt.plot([t - t0 for t in timestamps], error_us, label="Error U", color="blue")
     plt.plot([t - t0 for t in timestamps], error_vs, label="Error V", color="orange")
-    
+
     plt.xlabel("Time (s)")
     plt.ylabel("Error (pixels)")
     plt.title("Visual Servoing Errors Over Time")

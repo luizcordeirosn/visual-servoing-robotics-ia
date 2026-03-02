@@ -14,20 +14,27 @@ class MoveRobotNode(Node):
     def __init__(self):
         super().__init__("move_robot_node")
 
-        self._alpha = 0.85
+        self._alpha = 0.35
 
-        self._kp = 0.5
-        self._kp_depth = 0.2
+        self._kp = 0.01
+        self._kp_depth = 0.15
+
+        self._kd = 0.0005
+        self._kd_depth = 0.01
 
         self._max_velocity = 0.2
         self._max_velocity_depth = 0.1
 
         self._tolerance = 2
-        self._tolerance_depth = 0.1
+        self._tolerance_depth = 0.05
 
         self._smooth_error_u = 0.0
         self._smooth_error_v = 0.0
         self._smooth_error_depth = 0.0
+
+        self._prev_error_u = 0.0
+        self._prev_error_v = 0.0
+        self._prev_error_depth = 0.0
 
         self._current_joint_state = JointState()
         # Joint1, Joint2, Joint4, Joint5, Joint3 and Joint6
@@ -90,35 +97,49 @@ class MoveRobotNode(Node):
             f"Visual Error: U={msg.error_u}, V={msg.error_v}, Depth={msg.error_depth}"
         )
 
-        self.save_log(msg.error_u, msg.error_v, msg.error_depth)
-
         self._smooth_error_u = (
             self._alpha * -msg.error_u + (1.0 - self._alpha) * self._smooth_error_u
         )
         self._smooth_error_v = (
             self._alpha * -msg.error_v + (1.0 - self._alpha) * self._smooth_error_v
         )
-        self._smooth_error_depth = (self._alpha * msg.error_depth) + (
+        self._smooth_error_depth = (self._alpha * -msg.error_depth) + (
             1.0 - self._alpha
         ) * self._smooth_error_depth
+
+        diff_u = self._smooth_error_u - self._prev_error_u
+        diff_v = self._smooth_error_v - self._prev_error_v
+        diff_depth = self._smooth_error_depth - self._prev_error_depth
+
+        vel_u = (self._kp * self._smooth_error_u) - (self._kd * diff_u)
+        vel_v = (self._kp * self._smooth_error_v) - (self._kd * diff_v)
+        vel_depth = (self._kp_depth * self._smooth_error_depth) - (
+            self._kd_depth * diff_depth
+        )
 
         twist_msg = TwistStamped()
         twist_msg.header.stamp = self.get_clock().now().to_msg()
         twist_msg.header.frame_id = "basic_camera_link"
 
         twist_msg.twist.linear.y = np.clip(
-            self._smooth_error_u * self._kp, -self._max_velocity, self._max_velocity
+            vel_u, -self._max_velocity, self._max_velocity
         )
         twist_msg.twist.linear.z = np.clip(
-            self._smooth_error_v * self._kp, -self._max_velocity, self._max_velocity
+            vel_v, -self._max_velocity, self._max_velocity
         )
         twist_msg.twist.linear.x = np.clip(
-            self._smooth_error_depth * self._kp_depth,
+            vel_depth,
             -self._max_velocity_depth,
             self._max_velocity_depth,
         )
 
         self._servo_publisher.publish(twist_msg)
+
+        self._prev_error_u = self._smooth_error_u
+        self._prev_error_v = self._smooth_error_v
+        self._prev_error_depth = self._smooth_error_depth
+
+        self.save_log(vel_u, vel_v, vel_depth)
 
     def send_trajectory(self, positions):
         msg = JointTrajectory()
@@ -138,6 +159,10 @@ class MoveRobotNode(Node):
         self._smooth_error_u = 0.0
         self._smooth_error_v = 0.0
         self._smooth_error_depth = 0.0
+
+        self._prev_error_u = 0.0
+        self._prev_error_v = 0.0
+        self._prev_error_depth = 0.0
 
         self.stop_robot()
 
