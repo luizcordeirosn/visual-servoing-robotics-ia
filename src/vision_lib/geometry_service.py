@@ -1,5 +1,4 @@
 import cv2
-import matplotlib.pyplot as plt
 import numpy as np
 
 
@@ -50,9 +49,9 @@ class GeometryService:
 
         return f"{class_id} " + " ".join([f"{c:.6f}" for c in flat_coords])
 
-    def save_log(self, error_u, error_v):
-        with open("visual_servoing_log.txt", "a") as log_file:
-            log_file.write(
+    def save_log(self, log_file, error_u, error_v):
+        with open(log_file, "a") as f:
+            f.write(
                 f"{self.get_clock().now().to_msg().sec} {error_u:.2f} {error_v:.2f}\n"
             )
 
@@ -72,24 +71,3 @@ class GeometryService:
                         )
                     )
         return errors
-
-
-if __name__ == "__main__":
-    geometry = GeometryService()
-    log_data = geometry.read_log(
-        "/home/lcsn/visual-studio-projects/visual-servoing-robotics-ia/visual_servoing_log.txt"
-    )
-    timestamps, error_us, error_vs, error_de = zip(*log_data)
-
-    plt.figure(figsize=(10, 5))
-
-    t0 = timestamps[0]
-    plt.plot([t - t0 for t in timestamps], error_us, label="Error U", color="blue")
-    plt.plot([t - t0 for t in timestamps], error_vs, label="Error V", color="orange")
-
-    plt.xlabel("Time (s)")
-    plt.ylabel("Error (pixels)")
-    plt.title("Visual Servoing Errors Over Time")
-    plt.legend()
-    plt.grid()
-    plt.show()

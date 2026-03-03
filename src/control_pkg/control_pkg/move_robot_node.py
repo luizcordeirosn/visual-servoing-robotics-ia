@@ -14,13 +14,13 @@ class MoveRobotNode(Node):
     def __init__(self):
         super().__init__("move_robot_node")
 
-        self._alpha = 0.35
+        self._alpha = 0.85
 
-        self._kp = 0.01
-        self._kp_depth = 0.15
+        self._kp = 0.005
+        self._kp_depth = 10.5
 
-        self._kd = 0.0005
-        self._kd_depth = 0.01
+        self._kd = 0.00037
+        self._kd_depth = 0.78
 
         self._max_velocity = 0.2
         self._max_velocity_depth = 0.1
@@ -175,7 +175,7 @@ class MoveRobotNode(Node):
     def save_log(self, error_u, error_v, error_depth):
         with open("visual_servoing_log.txt", "a") as log_file:
             log_file.write(
-                f"{self.get_clock().now().to_msg().sec} {error_u:.2f} {error_v:.2f} {error_depth:.2f}\n"
+                f"{self.get_clock().now().to_msg().sec} {error_u:.2f} {error_v:.2f} {error_depth:.8f}\n"
             )
 
 
