@@ -16,9 +16,15 @@ class VisionNode(Node):
         self._bounding_box_target_image = None
         self._desired_point = None
 
+        self.declare_parameter("input_image_topic", "/basic_camera")
+        target_topic = (
+            self.get_parameter("input_image_topic").get_parameter_value().string_value
+        )
+
+        # /basic_camera or /camera/image_raw
         self._subscription = self.create_subscription(
             Image,
-            "/basic_camera",
+            target_topic,
             self.image_callback,
             1,
         )
