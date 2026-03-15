@@ -44,12 +44,13 @@ class HomographyNode(Node):
         self.update_homography(desired_pts, current_pts)
 
         if self._H is not None:
-            res = self.compute_error(current_pt, desired_pt)
+            res = self.compute_error(current_pt, desired_pt, current_pts, desired_pts)
             if res:
-                (error_x, error_y), projected_p = res
+                (error_x, error_y, error_depth), projected_p = res
                 error_msg = VisualError()
                 error_msg.error_u = float(error_x)
                 error_msg.error_v = float(error_y)
+                error_msg.error_depth = float(error_depth)
                 error_msg.projected_x = float(projected_p[0])
                 error_msg.projected_y = float(projected_p[1])
 
@@ -71,7 +72,7 @@ class HomographyNode(Node):
 
         return self._H
 
-    def compute_error(self, current_point_B, desired_point_A):
+    def compute_error(self, current_point_B, desired_point_A, current_pts, desired_pts):
         self.get_logger().info(
             f"Current_point_B: {current_point_B}, Desired_point_A: {desired_point_A}"
         )
@@ -88,7 +89,14 @@ class HomographyNode(Node):
         error_x = projected_p[0] - desired_point_A[0]
         error_y = projected_p[1] - desired_point_A[1]
 
-        return (error_x, error_y), projected_p
+        current_area = cv2.contourArea(current_pts)
+        desired_area = cv2.contourArea(desired_pts)
+
+        error_depth = current_area - desired_area
+
+        error_depth = np.sqrt(current_area / desired_area) - 1.0 
+
+        return (error_x, error_y, error_depth), projected_p
 
 
 def main(args=None):

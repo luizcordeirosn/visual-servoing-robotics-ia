@@ -63,7 +63,7 @@ class DetectorServiceNode(Node):
                     response.detections.append(det)
 
                     if self._target_detection == []:
-                        self._target_detection = [cx, cy]
+                        self._target_detection = [x1, y1, x2, y2, cx, cy]
                         self.get_logger().info(
                             f"Target FIXED: {det.name} at ({det.center_x}, {det.center_y})"
                         )
@@ -71,14 +71,30 @@ class DetectorServiceNode(Node):
                     cv2.circle(
                         edited_frame,
                         (
-                            int(self._target_detection[0]),
-                            int(self._target_detection[1]),
+                            int(self._target_detection[4]),
+                            int(self._target_detection[5]),
                         ),
                         5,
                         (255, 0, 0),
                         -1,
                     )
                     cv2.circle(edited_frame, (int(cx), int(cy)), 5, (0, 255, 0), -1)
+
+                    cv2.rectangle(
+                        edited_frame,
+                        (int(self._target_detection[0]), int(self._target_detection[1])),
+                        (int(self._target_detection[2]), int(self._target_detection[3])),
+                        (255, 0, 0),
+                        2,
+                    )
+
+                    cv2.rectangle(
+                        edited_frame,
+                        (int(x1), int(y1)),
+                        (int(x2), int(y2)),
+                        (0, 255, 0),
+                        2,
+                    )
 
             cv2.imshow("Current Frame", edited_frame)
             cv2.waitKey(1)
