@@ -7,18 +7,18 @@ class GeometryService:
     def __init__(self, h_matrix=None):
         self.H = h_matrix
 
-    def update_homography(self, img_ref, current_img):
-        orb = cv2.ORB_create(1000)
-        kp1, des1 = orb.detectAndCompute(img_ref, None)
-        kp2, des2 = orb.detectAndCompute(current_img, None)
+    def update_homography_from_bboxes(self, desired_bbox, current_bbox):
+        src_pts = np.float32(current_bbox).reshape(-1, 1, 2)
+        dst_pts = np.float32(desired_bbox).reshape(-1, 1, 2)
 
-        bf = cv2.BFMatcher(cv2.NORM_HAMMING, crossCheck=True)
-        matches = bf.match(des1, des2)
+        self.H, mask = cv2.findHomography(src_pts, dst_pts, cv2.RANSAC, 5.0)
 
-        src_pts = np.float32([kp2[m.trainIdx].pt for m in matches]).reshape(-1, 1, 2)
-        dst_pts = np.float32([kp1[m.queryIdx].pt for m in matches]).reshape(-1, 1, 2)
+        if self.H is not None:
+            inliers = np.sum(mask)
+            if inliers < 4:
+                print("Warning: Homography rejected (insufficient inliers).")
+                self.H = None
 
-        self.H, _ = cv2.findHomography(src_pts, dst_pts, cv2.RANSAC, 5.0)
         return self.H
 
     def compute_error(self, current_point_B, desired_point_A):
@@ -65,10 +65,13 @@ class GeometryService:
                     timestamp, error_u, error_v = parts
                     errors.append((float(timestamp), float(error_u), float(error_v)))
         return errors
-    
+
+
 if __name__ == "__main__":
     geometry = GeometryService()
-    log_data = geometry.read_log("/home/luizcsneto/visual-studio-projects/visual-servoing-robotics-ia/visual_servoing_log.txt")
+    log_data = geometry.read_log(
+        "/home/luizcsneto/visual-studio-projects/visual-servoing-robotics-ia/visual_servoing_log.txt"
+    )
     timestamps, error_us, error_vs = zip(*log_data)
 
     plt.figure(figsize=(10, 5))
@@ -76,7 +79,7 @@ if __name__ == "__main__":
     t0 = timestamps[0]
     plt.plot([t - t0 for t in timestamps], error_us, label="Error U", color="blue")
     plt.plot([t - t0 for t in timestamps], error_vs, label="Error V", color="orange")
-    
+
     plt.xlabel("Time (s)")
     plt.ylabel("Error (pixels)")
     plt.title("Visual Servoing Errors Over Time")
