@@ -25,7 +25,6 @@ class DetectorService:
                         "name": self.model.names[int(obb.cls[0])],
                         "bbox": [x1, y1, x2, y2],
                         "center": (center_x, center_y),
-                        # "rotation": rotation,
                         "confidence": float(obb.conf[0]),
                     }
                 )

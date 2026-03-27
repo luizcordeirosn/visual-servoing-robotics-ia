@@ -14,6 +14,11 @@ class DetectorServiceNode(Node):
     def __init__(self):
         super().__init__("detector_service")
 
+        self.declare_parameter("target_class", "bottle")
+        self._target_class = (
+            self.get_parameter("target_class").get_parameter_value().string_value
+        )
+
         self._img_test = None
         self._target_detection = []
 
@@ -45,6 +50,11 @@ class DetectorServiceNode(Node):
                     det = DetectedObject()
 
                     class_id = int(box.cls[0])
+                    detection_name = self.model.names[class_id]
+
+                    if detection_name != self._target_class:
+                        continue
+
                     det.class_id = class_id
                     det.name = self.model.names[class_id]
 
@@ -82,8 +92,14 @@ class DetectorServiceNode(Node):
 
                     cv2.rectangle(
                         edited_frame,
-                        (int(self._target_detection[0]), int(self._target_detection[1])),
-                        (int(self._target_detection[2]), int(self._target_detection[3])),
+                        (
+                            int(self._target_detection[0]),
+                            int(self._target_detection[1]),
+                        ),
+                        (
+                            int(self._target_detection[2]),
+                            int(self._target_detection[3]),
+                        ),
                         (255, 0, 0),
                         2,
                     )

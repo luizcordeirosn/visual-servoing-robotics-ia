@@ -1,6 +1,12 @@
+import asyncio
+import subprocess
+
+import av
 import cv2
 import rclpy
 from cv_bridge import CvBridge
+from rclpy.callback_groups import ReentrantCallbackGroup
+from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
 from sensor_msgs.msg import Image
 
@@ -9,46 +15,148 @@ class MobileCameraNode(Node):
     def __init__(self):
         super().__init__("mobile_camera_node")
 
-        self.declare_parameter("mobile_ip", "192.168.0.224:8080")
-        mobile_ip = self.get_parameter("mobile_ip").get_parameter_value().string_value
+        self.declare_parameter(
+            "device_uri", "adb-0078763004-yOdXLb._adb-tls-connect._tcp"
+        )
+        self._device_uri = (
+            self.get_parameter("device_uri").get_parameter_value().string_value
+        )
 
-        self.stream_url = f"http://{mobile_ip}/video"
-
+        self.cb_group = ReentrantCallbackGroup()
         self.publisher_ = self.create_publisher(Image, "/camera/image_raw", 10)
         self.bridge = CvBridge()
+        self._port = 27183
+        self._jar_path = "assets/scrcpy-server.jar"
 
-        self.cap = cv2.VideoCapture(self.stream_url)
+        self.create_timer(1.0, self.start_streaming, callback_group=self.cb_group)
+        self._started = False
 
-        if not self.cap.isOpened():
-            self.get_logger().error(f"ERROR: Could not connect to {self.stream_url}")
-        else:
-            self.get_logger().info(
-                f"Successfully connected to IP Webcam at: {mobile_ip}"
-            )
+    def start_streaming(self):
+        if not self._started:
+            self._started = True
+            try:
+                self.get_logger().info("Starting streaming engine (Asyncio + PyAV)...")
+                asyncio.run(self.stream_manager())
+            except Exception as e:
+                self.get_logger().error(f"Loop failure: {e}")
 
-        self.timer = self.create_timer(1.0 / 30.0, self.publish_frame)
+    async def setup_scrcpy(self):
+        self.get_logger().info(f"Preparing connection to: {self._device_uri}")
+        adb_bin = "/usr/local/bin/adb"
 
-    def publish_frame(self):
-        ret, frame = self.cap.read()
-        if ret:
-            msg = self.bridge.cv2_to_imgmsg(frame, encoding="bgr8")
-            msg.header.stamp = self.get_clock().now().to_msg()
-            msg.header.frame_id = "camera_link_optical"
-            self.publisher_.publish(msg)
-        else:
-            self.get_logger().warn("Warning: Failed to receive frame from stream.")
+        subprocess.run(
+            [adb_bin, "-s", self._device_uri, "forward", "--remove-all"],
+            stderr=subprocess.DEVNULL,
+        )
+        subprocess.run(
+            [
+                adb_bin,
+                "-s",
+                self._device_uri,
+                "push",
+                self._jar_path,
+                "/data/local/tmp/scrcpy-server.jar",
+            ]
+        )
+        subprocess.run(
+            [
+                adb_bin,
+                "-s",
+                self._device_uri,
+                "forward",
+                f"tcp:{self._port}",
+                "localabstract:scrcpy",
+            ]
+        )
+
+        command = (
+            f"{adb_bin} -s {self._device_uri} shell CLASSPATH=/data/local/tmp/scrcpy-server.jar "
+            "app_process / com.genymobile.scrcpy.Server 3.2 "
+            "video_source=camera "
+            "video=true audio=false "
+            "control=false cleanup=false tunnel_forward=true "
+            "max_size=640 max_fps=30 "
+            "send_dummy_byte=true send_frame_meta=false "
+            "camera_id=0 "
+            "camera_facing=back"
+        )
+        await asyncio.create_subprocess_shell(
+            command, stdout=asyncio.subprocess.DEVNULL
+        )
+        await asyncio.sleep(2.5)
+
+    async def stream_manager(self):
+        await self.setup_scrcpy()
+        await asyncio.sleep(1.0)
+
+        writer = None
+        try:
+            reader, writer = await asyncio.open_connection("127.0.0.1", self._port)
+
+            await reader.readexactly(1)
+            await reader.readexactly(64)
+            self.get_logger().info("Connected! Decoding stream...")
+
+            codec = av.codec.CodecContext.create("h264", "r")
+
+            while rclpy.ok():
+                data = await reader.read(65536)
+                if not data:
+                    break
+
+                packets = codec.parse(data)
+
+                for packet in packets:
+                    frames = codec.decode(packet)
+
+                    for frame in frames:
+                        try:
+                            yuv_ndarray = frame.to_ndarray()
+
+                            img_bgr = cv2.cvtColor(yuv_ndarray, cv2.COLOR_YUV2BGR_I420)
+
+                            msg = self.bridge.cv2_to_imgmsg(img_bgr, encoding="bgr8")
+                            msg.header.stamp = self.get_clock().now().to_msg()
+                            msg.header.frame_id = "camera_link_optical"
+
+                            self.publisher_.publish(msg)
+                            self.get_logger().info(
+                                "--- FRAME PUBLISHED TO TOPIC ---",
+                                throttle_duration_sec=2.0,
+                            )
+
+                        except Exception as e:
+                            self.get_logger().error(f"OpenCV conversion error: {e}")
+                await asyncio.sleep(0.001)
+
+        except Exception as e:
+            self.get_logger().error(f"Streaming error: {e}")
+        finally:
+            if writer:
+                writer.close()
+                await writer.wait_closed()
+            self.cleanup_adb()
+
+    def cleanup_adb(self):
+        self.get_logger().info("Closing ADB tunnel...")
+        subprocess.run(
+            ["adb", "-s", self._device_uri, "forward", "--remove", f"tcp:{self._port}"],
+            stderr=subprocess.DEVNULL,
+        )
 
 
 def main(args=None):
     rclpy.init(args=args)
-    mobile_camera = MobileCameraNode()
-
+    mobile_camera_node = MobileCameraNode()
+    executor = MultiThreadedExecutor()
+    executor.add_node(mobile_camera_node)
     try:
-        rclpy.spin(mobile_camera)
+        executor.spin()
     except KeyboardInterrupt:
-        mobile_camera.get_logger().info("HomographyNode interrupted by user.")
+        mobile_camera_node.get_logger().info("MobileCameraNode interrupted by user.")
     finally:
-        rclpy.shutdown()
+        if rclpy.ok():
+            rclpy.shutdown()
 
 
 if __name__ == "__main__":

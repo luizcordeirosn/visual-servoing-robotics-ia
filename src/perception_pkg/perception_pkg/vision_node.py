@@ -16,9 +16,9 @@ class VisionNode(Node):
         self._bounding_box_target_image = None
         self._desired_point = None
 
-        self.declare_parameter("input_image_topic", "/basic_camera")
+        self.declare_parameter("image_topic", "/basic_camera")
         target_topic = (
-            self.get_parameter("input_image_topic").get_parameter_value().string_value
+            self.get_parameter("image_topic").get_parameter_value().string_value
         )
 
         # /basic_camera or /camera/image_raw
