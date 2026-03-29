@@ -12,7 +12,15 @@ from sensor_msgs.msg import Image
 
 
 class MobileCameraNode(Node):
+    """
+    ROS 2 node responsible for capturing video from an Android camera using scrcpy/ADB,
+    decoding the stream, and publishing images to the /camera/image_raw topic.
+    """
+
     def __init__(self):
+        """
+        Initialize the node, parameters, publisher, bridge, and set up the timer to start streaming.
+        """
         super().__init__("mobile_camera_node")
 
         self.declare_parameter(
@@ -32,6 +40,10 @@ class MobileCameraNode(Node):
         self._started = False
 
     def start_streaming(self):
+        """
+        Starts the streaming loop if it hasn't started yet.
+        Runs the stream_manager using asyncio.
+        """
         if not self._started:
             self._started = True
             try:
@@ -41,8 +53,15 @@ class MobileCameraNode(Node):
                 self.get_logger().error(f"Loop failure: {e}")
 
     async def setup_scrcpy(self):
+        """
+        Prepares the Android device for streaming:
+        - Removes old ADB port forwards
+        - Uploads scrcpy-server.jar
+        - Sets up port forwarding
+        - Starts the scrcpy server on the device
+        """
         self.get_logger().info(f"Preparing connection to: {self._device_uri}")
-        adb_bin = "/usr/local/bin/adb"
+        adb_bin = "adb"
 
         subprocess.run(
             [adb_bin, "-s", self._device_uri, "forward", "--remove-all"],
@@ -86,6 +105,10 @@ class MobileCameraNode(Node):
         await asyncio.sleep(2.5)
 
     async def stream_manager(self):
+        """
+        Manages the TCP connection with scrcpy, decodes the H264 video stream,
+        converts it to OpenCV images, and publishes to the ROS topic.
+        """
         await self.setup_scrcpy()
         await asyncio.sleep(1.0)
 
@@ -138,6 +161,9 @@ class MobileCameraNode(Node):
             self.cleanup_adb()
 
     def cleanup_adb(self):
+        """
+        Removes the ADB port forwarding when streaming is finished.
+        """
         self.get_logger().info("Closing ADB tunnel...")
         subprocess.run(
             ["adb", "-s", self._device_uri, "forward", "--remove", f"tcp:{self._port}"],
@@ -146,6 +172,9 @@ class MobileCameraNode(Node):
 
 
 def main(args=None):
+    """
+    Main function to initialize and run the MobileCameraNode with a multi-threaded executor.
+    """
     rclpy.init(args=args)
     mobile_camera_node = MobileCameraNode()
     executor = MultiThreadedExecutor()
@@ -155,8 +184,7 @@ def main(args=None):
     except KeyboardInterrupt:
         mobile_camera_node.get_logger().info("MobileCameraNode interrupted by user.")
     finally:
-        if rclpy.ok():
-            rclpy.shutdown()
+        rclpy.shutdown()
 
 
 if __name__ == "__main__":

@@ -11,7 +11,16 @@ from visual_servoing_interfaces.srv import DetectObjects
 
 
 class DetectorServiceNode(Node):
+    """
+    ROS 2 service node for object detection using YOLO. Receives images via a service call,
+    detects objects of a target class, and returns their bounding boxes and properties.
+    Optionally visualizes detections using OpenCV.
+    """
+
     def __init__(self):
+        """
+        Initialize the DetectorServiceNode, load YOLO model, set up parameters, and create the detection service.
+        """
         super().__init__("detector_service")
 
         self.declare_parameter("target_class", "bottle")
@@ -39,6 +48,10 @@ class DetectorServiceNode(Node):
         self.get_logger().info("DetectorServiceNode has been started.")
 
     def detect_callback(self, request, response):
+        """
+        Service callback for object detection requests. Converts the ROS image to OpenCV,
+        runs YOLO detection, filters by target class, fills the response, and visualizes results.
+        """
         try:
             frame = self._bridge.imgmsg_to_cv2(request.image, desired_encoding="bgr8")
             edited_frame = frame.copy()
@@ -124,6 +137,9 @@ class DetectorServiceNode(Node):
 
 
 def main(args=None):
+    """
+    Main function to initialize and spin the DetectorServiceNode.
+    """
     rclpy.init(args=args)
     node = DetectorServiceNode()
 

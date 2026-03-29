@@ -7,7 +7,16 @@ from visual_servoing_interfaces.msg import VisualError, VisualServoingTarget
 
 
 class HomographyNode(Node):
+    """
+    ROS 2 node for computing homography and visual error for visual servoing.
+    Subscribes to target bounding box and centroid data, computes the homography matrix
+    between desired and current bounding boxes, and publishes the visual error (u, v, depth).
+    """
+
     def __init__(self):
+        """
+        Initialize the HomographyNode, set up subscriptions and publishers.
+        """
         super().__init__("homography_node")
 
         self._H = None
@@ -19,6 +28,10 @@ class HomographyNode(Node):
         self._publisher = self.create_publisher(VisualError, "/vs_error", 1)
 
     def compute_callback(self, msg):
+        """
+        Callback for incoming VisualServoingTarget messages.
+        Computes the homography and visual error, then publishes the error message.
+        """
 
         desired_pts = np.float32(
             [
@@ -57,6 +70,10 @@ class HomographyNode(Node):
                 self._publisher.publish(error_msg)
 
     def update_homography(self, desired_bounding_box, current_bounding_box):
+        """
+        Computes the homography matrix between the desired and current bounding boxes using RANSAC.
+        Returns the homography matrix if valid, otherwise None.
+        """
 
         self._H, mask = cv2.findHomography(
             desired_bounding_box, current_bounding_box, cv2.RANSAC, 5.0
@@ -73,6 +90,10 @@ class HomographyNode(Node):
         return self._H
 
     def compute_error(self, current_point_B, desired_point_A, current_pts, desired_pts):
+        """
+        Computes the visual error (u, v, depth) between the projected current point and the desired point.
+        Returns the error values and the projected point.
+        """
         self.get_logger().info(
             f"Current_point_B: {current_point_B}, Desired_point_A: {desired_point_A}"
         )
@@ -94,12 +115,15 @@ class HomographyNode(Node):
 
         error_depth = current_area - desired_area
 
-        error_depth = np.sqrt(current_area / desired_area) - 1.0 
+        error_depth = np.sqrt(current_area / desired_area) - 1.0
 
         return (error_x, error_y, error_depth), projected_p
 
 
 def main(args=None):
+    """
+    Main function to initialize and spin the HomographyNode.
+    """
     rclpy.init(args=args)
     homograpy = HomographyNode()
 

@@ -9,7 +9,15 @@ from visual_servoing_interfaces.srv import DetectObjects
 
 
 class VisionNode(Node):
+    """
+    ROS 2 node for visual servoing. Subscribes to an image topic, sends images to an object detection service,
+    and publishes the detected target's position and bounding box for use in visual servoing control.
+    """
+
     def __init__(self):
+        """
+        Initialize the VisionNode, set up parameters, subscriptions, service client, and publisher.
+        """
         super().__init__("vision_node")
 
         self._target_image = None
@@ -39,6 +47,10 @@ class VisionNode(Node):
         self.get_logger().info("VisionNode has been started.")
 
     def image_callback(self, msg):
+        """
+        Callback for incoming images. Waits for the object detection service, sends the image,
+        and registers a callback for the detection response.
+        """
         while not self._client.wait_for_service(timeout_sec=1.0):
             self.get_logger().warn("Waiting for detect_objects service...")
 
@@ -54,6 +66,10 @@ class VisionNode(Node):
         )
 
     def handle_detection_response(self, future, request):
+        """
+        Handles the response from the object detection service. If a target is detected with high confidence,
+        fixes the target and desired point. Publishes the current and desired target positions for servoing.
+        """
         try:
             response = future.result()
             if not response.detections:
@@ -93,6 +109,9 @@ class VisionNode(Node):
 
 
 def main(args=None):
+    """
+    Main function to initialize and spin the VisionNode.
+    """
     rclpy.init(args=args)
     node = VisionNode()
     try:
