@@ -26,6 +26,7 @@ setup(
             "vision_node = perception_pkg.vision_node:main",
             "detector_service_node = perception_pkg.detector_service_node:main",
             "homography_node = perception_pkg.homography_node:main",
+            "mobile_camera_node = perception_pkg.mobile_camera_node:main",
         ],
     },
 )
