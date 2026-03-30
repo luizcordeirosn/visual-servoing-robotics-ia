@@ -1,5 +1,4 @@
 import cv2
-import matplotlib.pyplot as plt
 import numpy as np
 
 
@@ -50,9 +49,9 @@ class GeometryService:
 
         return f"{class_id} " + " ".join([f"{c:.6f}" for c in flat_coords])
 
-    def save_log(self, error_u, error_v):
-        with open("visual_servoing_log.txt", "a") as log_file:
-            log_file.write(
+    def save_log(self, log_file, error_u, error_v):
+        with open(log_file, "a") as f:
+            f.write(
                 f"{self.get_clock().now().to_msg().sec} {error_u:.2f} {error_v:.2f}\n"
             )
 
@@ -61,9 +60,16 @@ class GeometryService:
         with open(log_file, "r") as f:
             for line in f:
                 parts = line.strip().split()
-                if len(parts) == 3:
-                    timestamp, error_u, error_v = parts
-                    errors.append((float(timestamp), float(error_u), float(error_v)))
+                if len(parts) == 4:
+                    timestamp, error_u, error_v, error_depth = parts
+                    errors.append(
+                        (
+                            float(timestamp),
+                            float(error_u),
+                            float(error_v),
+                            float(error_depth),
+                        )
+                    )
         return errors
 
 
