@@ -23,6 +23,14 @@ class MoveRobotNode(Node):
         """
         super().__init__("move_robot_node")
 
+        self.declare_parameter("sim", True)
+        self._is_simulation = self.get_parameter("sim").get_parameter_value().bool_value
+
+        if self._is_simulation:
+            self.get_logger().info("RUNNING IN SIMULATION MODE (use_sim_time=True)")
+        else:
+            self.get_logger().warn("RUNNING ON REAL ROBOT (use_sim_time=False)")
+
         self._alpha = 0.85
 
         self._kp = 0.5
@@ -40,7 +48,14 @@ class MoveRobotNode(Node):
 
         self._current_joint_state = JointState()
         # Joint1, Joint2, Joint4, Joint5, Joint3 and Joint6
-        self._initial_joints = [0.0, -0.5, 0.0, 1.5, 1.2, 0.0]
+        self._initial_joints = [
+            0.0,
+            -0.5,
+            0.0,
+            1.5,
+            1.2,
+            0.0 if self._is_simulation else -1.57,
+        ]
 
         self._got_initial_pose = False
         self._moved_to_start = False
@@ -111,9 +126,16 @@ class MoveRobotNode(Node):
         self._smooth_error_u = (
             self._alpha * -msg.error_u + (1.0 - self._alpha) * self._smooth_error_u
         )
-        self._smooth_error_v = (
-            self._alpha * -msg.error_v + (1.0 - self._alpha) * self._smooth_error_v
-        )
+
+        if self._is_simulation:
+            self._smooth_error_v = (
+                self._alpha * -msg.error_v + (1.0 - self._alpha) * self._smooth_error_v
+            )
+        else:
+            self._smooth_error_v = (
+                self._alpha * msg.error_v + (1.0 - self._alpha) * self._smooth_error_v
+            )
+
         self._smooth_error_depth = (self._alpha * msg.error_depth) + (
             1.0 - self._alpha
         ) * self._smooth_error_depth
@@ -122,12 +144,21 @@ class MoveRobotNode(Node):
         twist_msg.header.stamp = self.get_clock().now().to_msg()
         twist_msg.header.frame_id = "basic_camera_link"
 
-        twist_msg.twist.linear.y = np.clip(
-            self._smooth_error_u * self._kp, -self._max_velocity, self._max_velocity
-        )
-        twist_msg.twist.linear.z = np.clip(
-            self._smooth_error_v * self._kp, -self._max_velocity, self._max_velocity
-        )
+        if self._is_simulation:
+            twist_msg.twist.linear.y = np.clip(
+                self._smooth_error_u * self._kp, -self._max_velocity, self._max_velocity
+            )
+            twist_msg.twist.linear.z = np.clip(
+                self._smooth_error_v * self._kp, -self._max_velocity, self._max_velocity
+            )
+        else:
+            twist_msg.twist.linear.z = np.clip(
+                self._smooth_error_u * self._kp, -self._max_velocity, self._max_velocity
+            )
+            twist_msg.twist.linear.y = np.clip(
+                self._smooth_error_v * self._kp, -self._max_velocity, self._max_velocity
+            )
+
         twist_msg.twist.linear.x = np.clip(
             self._smooth_error_depth * self._kp_depth,
             -self._max_velocity_depth,
