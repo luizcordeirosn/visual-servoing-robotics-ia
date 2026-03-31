@@ -61,7 +61,7 @@ def main():
             canvas,
             (int(ref_box[0]), int(ref_box[1])),
             (int(ref_box[2]), int(ref_box[3])),
-            (0, 255, 0),
+            (255, 0, 0),
             2,
         )
 
@@ -69,7 +69,7 @@ def main():
             canvas,
             (int(curr_box[0] + off_x), int(curr_box[1])),
             (int(curr_box[2] + off_x), int(curr_box[3])),
-            (255, 0, 0),
+            (0, 255, 0),
             2,
         )
 

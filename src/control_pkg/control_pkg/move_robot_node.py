@@ -40,7 +40,7 @@ class MoveRobotNode(Node):
         self._max_velocity_depth = 0.1
 
         self._tolerance = 2
-        self._tolerance_depth = 0.1
+        self._tolerance_depth = 0.05
 
         self._smooth_error_u = 0.0
         self._smooth_error_v = 0.0
@@ -53,7 +53,7 @@ class MoveRobotNode(Node):
             -0.5,
             0.0,
             1.5,
-            1.2,
+            1.5,
             0.0 if self._is_simulation else -1.57,
         ]
 
@@ -123,43 +123,45 @@ class MoveRobotNode(Node):
 
         self.save_log(msg.error_u, msg.error_v, msg.error_depth)
 
-        self._smooth_error_u = (
-            self._alpha * -msg.error_u + (1.0 - self._alpha) * self._smooth_error_u
-        )
-
         if self._is_simulation:
-            self._smooth_error_v = (
-                self._alpha * -msg.error_v + (1.0 - self._alpha) * self._smooth_error_v
+            self._smooth_error_u = (
+                self._alpha * -msg.error_u + (1.0 - self._alpha) * self._smooth_error_u
             )
         else:
-            self._smooth_error_v = (
-                self._alpha * msg.error_v + (1.0 - self._alpha) * self._smooth_error_v
+            self._smooth_error_u = (
+                self._alpha * msg.error_u + (1.0 - self._alpha) * self._smooth_error_u
             )
 
-        self._smooth_error_depth = (self._alpha * msg.error_depth) + (
+        self._smooth_error_v = (
+            self._alpha * msg.error_v + (1.0 - self._alpha) * self._smooth_error_v
+        )
+
+        self._smooth_error_depth = (self._alpha * -msg.error_depth) + (
             1.0 - self._alpha
         ) * self._smooth_error_depth
 
         twist_msg = TwistStamped()
         twist_msg.header.stamp = self.get_clock().now().to_msg()
-        twist_msg.header.frame_id = "basic_camera_link"
+
+        # The values ​​of x, y, and z depend on the orientation of frame J6 at that moment, including the sign.
+        twist_msg.header.frame_id = "J6"
 
         if self._is_simulation:
             twist_msg.twist.linear.y = np.clip(
                 self._smooth_error_u * self._kp, -self._max_velocity, self._max_velocity
             )
-            twist_msg.twist.linear.z = np.clip(
+            twist_msg.twist.linear.x = np.clip(
                 self._smooth_error_v * self._kp, -self._max_velocity, self._max_velocity
             )
         else:
-            twist_msg.twist.linear.z = np.clip(
+            twist_msg.twist.linear.x = np.clip(
                 self._smooth_error_u * self._kp, -self._max_velocity, self._max_velocity
             )
             twist_msg.twist.linear.y = np.clip(
                 self._smooth_error_v * self._kp, -self._max_velocity, self._max_velocity
             )
 
-        twist_msg.twist.linear.x = np.clip(
+        twist_msg.twist.linear.z = np.clip(
             self._smooth_error_depth * self._kp_depth,
             -self._max_velocity_depth,
             self._max_velocity_depth,
@@ -200,7 +202,7 @@ class MoveRobotNode(Node):
         """
         msg = TwistStamped()
         msg.header.stamp = self.get_clock().now().to_msg()
-        msg.header.frame_id = "basic_camera_link"
+        msg.header.frame_id = "J6"
         self._servo_publisher.publish(msg)
 
     def save_log(self, error_u, error_v, error_depth):
