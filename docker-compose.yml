@@ -1,0 +1,18 @@
+services:
+  yolo-trainer:
+    build: .
+    container_name: yolo_obb_trainer
+    privileged: true
+    tty: true
+    stdin_open: true
+    shm_size: "16gb"
+    volumes:
+      - .:/app
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    network_mode: host

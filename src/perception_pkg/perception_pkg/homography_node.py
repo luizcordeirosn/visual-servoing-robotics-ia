@@ -1,20 +1,24 @@
 import cv2
 import numpy as np
 import rclpy
-from cv_bridge import CvBridge
 from rclpy.node import Node
 
 from visual_servoing_interfaces.msg import VisualError, VisualServoingTarget
 
 
 class HomographyNode(Node):
+    """
+    ROS 2 node for computing homography and visual error for visual servoing.
+    Subscribes to target bounding box and centroid data, computes the homography matrix
+    between desired and current bounding boxes, and publishes the visual error (u, v, depth).
+    """
+
     def __init__(self):
+        """
+        Initialize the HomographyNode, set up subscriptions and publishers.
+        """
         super().__init__("homography_node")
 
-        self.bridge = CvBridge()
-
-        self._orb = cv2.ORB_create(nfeatures=2000)
-        self._bf = cv2.BFMatcher(cv2.NORM_HAMMING, crossCheck=False)
         self._H = None
 
         self._subscriber = self.create_subscription(
@@ -24,70 +28,60 @@ class HomographyNode(Node):
         self._publisher = self.create_publisher(VisualError, "/vs_error", 1)
 
     def compute_callback(self, msg):
-        img_ref = self.bridge.imgmsg_to_cv2(msg.image_ref, desired_encoding="bgr8")
-        img_cur = self.bridge.imgmsg_to_cv2(msg.image_current, desired_encoding="bgr8")
+        """
+        Callback for incoming VisualServoingTarget messages.
+        Computes the homography and visual error, then publishes the error message.
+        """
 
-        desired_pt = (msg.desired_x, msg.desired_y)
-        current_pt = (msg.current_x, msg.current_y)
+        desired_pts = np.float32(
+            [
+                [msg.desired_x1, msg.desired_y1],
+                [msg.desired_x2, msg.desired_y1],
+                [msg.desired_x2, msg.desired_y2],
+                [msg.desired_x1, msg.desired_y2],
+            ]
+        ).reshape(-1, 1, 2)
 
-        self.update_homography(img_ref, img_cur)
+        current_pts = np.float32(
+            [
+                [msg.current_x1, msg.current_y1],
+                [msg.current_x2, msg.current_y1],
+                [msg.current_x2, msg.current_y2],
+                [msg.current_x1, msg.current_y2],
+            ]
+        ).reshape(-1, 1, 2)
+
+        desired_pt = (msg.desired_cx, msg.desired_cy)
+        current_pt = (msg.current_cx, msg.current_cy)
+
+        self.update_homography(desired_pts, current_pts)
 
         if self._H is not None:
-            res = self.compute_error(current_pt, desired_pt)
+            res = self.compute_error(current_pt, desired_pt, current_pts, desired_pts)
             if res:
-                (error_x, error_y), projected_p = res
+                (error_x, error_y, error_depth), projected_p = res
                 error_msg = VisualError()
                 error_msg.error_u = float(error_x)
                 error_msg.error_v = float(error_y)
+                error_msg.error_depth = float(error_depth)
                 error_msg.projected_x = float(projected_p[0])
                 error_msg.projected_y = float(projected_p[1])
 
                 self._publisher.publish(error_msg)
 
-    def update_homography(self, img_ref, current_img):
-        gray_ref = cv2.cvtColor(img_ref, cv2.COLOR_BGR2GRAY)
-        gray_cur = cv2.cvtColor(current_img, cv2.COLOR_BGR2GRAY)
+    def update_homography(self, desired_bounding_box, current_bounding_box):
+        """
+        Computes the homography matrix between the desired and current bounding boxes using RANSAC.
+        Returns the homography matrix if valid, otherwise None.
+        """
 
-        kp1, des1 = self._orb.detectAndCompute(gray_ref, None)
-        kp2, des2 = self._orb.detectAndCompute(gray_cur, None)
-
-        self.get_logger().info(
-            f"Keypoints in ref image: {len(kp1)}, current image: {len(kp2)}"
+        self._H, mask = cv2.findHomography(
+            desired_bounding_box, current_bounding_box, cv2.RANSAC, 5.0
         )
-        self.get_logger().info(
-            f"Descriptors in ref image: {des1 is not None}, current image: {des2 is not None}"
-        )
-
-        if des1 is None or des2 is None:
-            self.get_logger().warn("Descriptors not found in one of the images.")
-            self._H = None
-            return None
-
-        matches = self._bf.knnMatch(des1, des2, k=2)
-        good_matches = []
-        for m_n in matches:
-            if len(m_n) == 2:
-                m, n = m_n
-                if m.distance < 0.75 * n.distance:
-                    good_matches.append(m)
-
-        if len(good_matches) < 10:
-            self.get_logger().warn(f"Insufficient matches: {len(good_matches)}")
-            self._H = None
-            return None
-
-        src_pts = np.float32([kp2[m.trainIdx].pt for m in good_matches]).reshape(
-            -1, 1, 2
-        )
-        dst_pts = np.float32([kp1[m.queryIdx].pt for m in good_matches]).reshape(
-            -1, 1, 2
-        )
-
-        self._H, mask = cv2.findHomography(src_pts, dst_pts, cv2.RANSAC, 5.0)
 
         if self._H is not None:
             inliers = np.sum(mask)
-            if inliers < 8:
+            if inliers < 4:
                 self.get_logger().warn(
                     "Homography rejected by RANSAC (insufficient inliers)."
                 )
@@ -95,7 +89,11 @@ class HomographyNode(Node):
 
         return self._H
 
-    def compute_error(self, current_point_B, desired_point_A):
+    def compute_error(self, current_point_B, desired_point_A, current_pts, desired_pts):
+        """
+        Computes the visual error (u, v, depth) between the projected current point and the desired point.
+        Returns the error values and the projected point.
+        """
         self.get_logger().info(
             f"Current_point_B: {current_point_B}, Desired_point_A: {desired_point_A}"
         )
@@ -112,10 +110,20 @@ class HomographyNode(Node):
         error_x = projected_p[0] - desired_point_A[0]
         error_y = projected_p[1] - desired_point_A[1]
 
-        return (error_x, error_y), projected_p
+        current_area = cv2.contourArea(current_pts)
+        desired_area = cv2.contourArea(desired_pts)
+
+        error_depth = current_area - desired_area
+
+        error_depth = np.sqrt(current_area / desired_area) - 1.0
+
+        return (error_x, error_y, error_depth), projected_p
 
 
 def main(args=None):
+    """
+    Main function to initialize and spin the HomographyNode.
+    """
     rclpy.init(args=args)
     homograpy = HomographyNode()
 

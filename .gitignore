@@ -7,6 +7,12 @@ __pycache__/
 .venv/
 venv/
 
+coco/
+runs/
+coco2017labels-segments.zip
+*.pt
 **/weights/*.pt
+visual-servoing-obb/
+visual_servoing_log.txt
 
 .vscode/

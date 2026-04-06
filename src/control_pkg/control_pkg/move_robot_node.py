@@ -11,20 +11,43 @@ from visual_servoing_interfaces.msg import VisualError
 
 
 class MoveRobotNode(Node):
+    """
+    ROS 2 node for controlling a robot using visual servoing feedback.
+    Subscribes to visual error and joint state topics, computes velocity commands,
+    and publishes them to the robot. Handles homing, trajectory, and logging.
+    """
+
     def __init__(self):
+        """
+        Initialize the MoveRobotNode, set up publishers, subscribers, and control parameters.
+        """
         super().__init__("move_robot_node")
 
-        self._kp = 15.0
-        self._alpha = 0.5
-        self._tolerance = 1.25
+        self._alpha = 0.85
+
+        self._kp = 0.005
+        self._kp_depth = 10.5
+
+        self._kd = 0.00037
+        self._kd_depth = 0.78
+
+        self._max_velocity = 0.2
+        self._max_velocity_depth = 0.1
+
+        self._tolerance = 2
+        self._tolerance_depth = 0.05
 
         self._smooth_error_u = 0.0
         self._smooth_error_v = 0.0
-        self._last_error_u = 0.0
-        self._last_error_v = 0.0
+        self._smooth_error_depth = 0.0
+
+        self._prev_error_u = 0.0
+        self._prev_error_v = 0.0
+        self._prev_error_depth = 0.0
 
         self._current_joint_state = JointState()
-        self._initial_joints = [0.0, 0.0, 0.0, 1.57 / 2, 1.57, 0.0]
+        # Joint1, Joint2, Joint4, Joint5, Joint3 and Joint6
+        self._initial_joints = [0.0, -0.5, 0.0, 1.5, 1.2, 0.0]
 
         self._got_initial_pose = False
         self._moved_to_start = False
@@ -53,6 +76,9 @@ class MoveRobotNode(Node):
         self.get_logger().info("MoveRobotNode has been started.")
 
     def joint_state_callback(self, msg):
+        """
+        Callback for joint state updates. Stores the current joint state and moves the robot to the initial position if needed.
+        """
         if not self._got_initial_pose:
             self.get_logger().info("First JointState.")
 
@@ -65,53 +91,76 @@ class MoveRobotNode(Node):
             self._moved_to_start = True
 
     def visual_error_callback(self, msg):
+        """
+        Callback for visual error messages. Computes and publishes velocity commands based on the error.
+        Stops the robot if the error is within tolerance.
+        """
         if not self._got_initial_pose:
             return
 
-        if hasattr(self, "_last_error_u"):
-            diff_u = abs(msg.error_u - self._last_error_u)
-            diff_v = abs(msg.error_v - self._last_error_v)
-            if diff_u > 30.0 or diff_v > 30.0:
-                self.get_logger().warn(
-                    f"Spike Rates! U_diff: {diff_u:.2f}, V_diff: {diff_v:.2f}. Frame has been ignored."
-                )
-                return
-
-        self._last_error_u = msg.error_u
-        self._last_error_v = msg.error_v
-
-        tolerance = 1.0
-        if abs(msg.error_u) < tolerance and abs(msg.error_v) < tolerance:
+        if (
+            abs(msg.error_u) < self._tolerance
+            and abs(msg.error_v) < self._tolerance
+            and abs(msg.error_depth) < self._tolerance_depth
+        ):
             self.reset_control()
             self.get_logger().info(
-                f"Target reached. Robot stopped by tolerance (Error: U={msg.error_u:.2f}, V={msg.error_v:.2f})"
+                f"Target reached. Robot stopped by tolerance (Error: U={msg.error_u:.2f}, V={msg.error_v:.2f}, Depth={msg.error_depth:.2f})"
             )
             return
 
-        self.get_logger().info(f"Visual Error: U={msg.error_u}, V={msg.error_v}")
-
-        max_velocity = 2
+        self.get_logger().info(
+            f"Visual Error: U={msg.error_u}, V={msg.error_v}, Depth={msg.error_depth}"
+        )
 
         self._smooth_error_u = (
-            self._alpha * msg.error_u + (1.0 - self._alpha) * self._smooth_error_u
+            self._alpha * -msg.error_u + (1.0 - self._alpha) * self._smooth_error_u
         )
         self._smooth_error_v = (
-            self._alpha * msg.error_v + (1.0 - self._alpha) * self._smooth_error_v
+            self._alpha * -msg.error_v + (1.0 - self._alpha) * self._smooth_error_v
         )
+        self._smooth_error_depth = (self._alpha * -msg.error_depth) + (
+            1.0 - self._alpha
+        ) * self._smooth_error_depth
 
-        vx = np.clip(self._smooth_error_v * self._kp, -max_velocity, max_velocity)
-        vy = np.clip(-self._smooth_error_u * self._kp, -max_velocity, max_velocity)
+        diff_u = self._smooth_error_u - self._prev_error_u
+        diff_v = self._smooth_error_v - self._prev_error_v
+        diff_depth = self._smooth_error_depth - self._prev_error_depth
+
+        vel_u = (self._kp * self._smooth_error_u) - (self._kd * diff_u)
+        vel_v = (self._kp * self._smooth_error_v) - (self._kd * diff_v)
+        vel_depth = (self._kp_depth * self._smooth_error_depth) - (
+            self._kd_depth * diff_depth
+        )
 
         twist_msg = TwistStamped()
         twist_msg.header.stamp = self.get_clock().now().to_msg()
         twist_msg.header.frame_id = "basic_camera_link"
 
-        twist_msg.twist.linear.x = np.clip(vx, -max_velocity, max_velocity)
-        twist_msg.twist.linear.y = np.clip(vy, -max_velocity, max_velocity)
+        twist_msg.twist.linear.y = np.clip(
+            vel_u, -self._max_velocity, self._max_velocity
+        )
+        twist_msg.twist.linear.z = np.clip(
+            vel_v, -self._max_velocity, self._max_velocity
+        )
+        twist_msg.twist.linear.x = np.clip(
+            vel_depth,
+            -self._max_velocity_depth,
+            self._max_velocity_depth,
+        )
 
         self._servo_publisher.publish(twist_msg)
 
+        self._prev_error_u = self._smooth_error_u
+        self._prev_error_v = self._smooth_error_v
+        self._prev_error_depth = self._smooth_error_depth
+
+        self.save_log(vel_u, vel_v, vel_depth)
+
     def send_trajectory(self, positions):
+        """
+        Publishes a joint trajectory to move the robot to the specified joint positions.
+        """
         msg = JointTrajectory()
         msg.joint_names = self._current_joint_state.name
 
@@ -126,21 +175,42 @@ class MoveRobotNode(Node):
         self._joint_trajectory_publisher.publish(msg)
 
     def reset_control(self):
+        """
+        Resets the smoothed error values and stops the robot.
+        """
         self._smooth_error_u = 0.0
         self._smooth_error_v = 0.0
-        self._last_error_u = 0.0
-        self._last_error_v = 0.0
+        self._smooth_error_depth = 0.0
+
+        self._prev_error_u = 0.0
+        self._prev_error_v = 0.0
+        self._prev_error_depth = 0.0
 
         self.stop_robot()
 
     def stop_robot(self):
+        """
+        Publishes a zero-velocity command to stop the robot.
+        """
         msg = TwistStamped()
         msg.header.stamp = self.get_clock().now().to_msg()
         msg.header.frame_id = "basic_camera_link"
         self._servo_publisher.publish(msg)
 
+    def save_log(self, error_u, error_v, error_depth):
+        """
+        Appends the current visual error values to the log file.
+        """
+        with open("visual_servoing_log.txt", "a") as log_file:
+            log_file.write(
+                f"{self.get_clock().now().to_msg().sec} {error_u:.2f} {error_v:.2f} {error_depth:.8f}\n"
+            )
+
 
 def main(args=None):
+    """
+    Main function to initialize and spin the MoveRobotNode.
+    """
     rclpy.init(args=args)
 
     node = MoveRobotNode()
