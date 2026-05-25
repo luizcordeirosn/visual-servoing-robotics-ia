@@ -60,6 +60,11 @@ class MoveRobotNode(Node):
         self._got_initial_pose = False
         self._moved_to_start = False
 
+        self._window_size = 10
+        self._error_u_window = []
+        self._error_v_window = []
+        self._error_depth_window = []
+
         self._servo_publisher = self.create_publisher(
             TwistStamped, "/servo_node/delta_twist_cmds", 1
         )
@@ -106,44 +111,57 @@ class MoveRobotNode(Node):
         if not self._got_initial_pose:
             return
 
+        self._error_u_window.append(msg.error_u)
+        self._error_v_window.append(msg.error_v)
+        self._error_depth_window.append(msg.error_depth)
+
+        if len(self._error_u_window) > self._window_size:
+            self._error_u_window.pop(0)
+            self._error_v_window.pop(0)
+            self._error_depth_window.pop(0)
+
+        avg_error_u = sum(self._error_u_window) / len(self._error_u_window)
+        avg_error_v = sum(self._error_v_window) / len(self._error_v_window)
+        avg_error_depth = sum(self._error_depth_window) / len(self._error_depth_window)
+
         if (
-            abs(msg.error_u) < self._tolerance
-            and abs(msg.error_v) < self._tolerance
-            and abs(msg.error_depth) < self._tolerance_depth
+            abs(avg_error_u) < self._tolerance
+            and abs(avg_error_v) < self._tolerance
+            and abs(avg_error_depth) < self._tolerance_depth
         ):
             self.reset_control()
             self.get_logger().info(
-                f"Target reached. Robot stopped by tolerance (Error: U={msg.error_u:.2f}, V={msg.error_v:.2f}, Depth={msg.error_depth:.2f})"
+                f"Target reached. Robot stopped by tolerance (Error: U={avg_error_u:.2f}, V={avg_error_v:.2f}, Depth={avg_error_depth:.2f})"
             )
             return
 
         self.get_logger().info(
-            f"Visual Error: U={msg.error_u}, V={msg.error_v}, Depth={msg.error_depth}"
+            f"Visual Error: U={avg_error_u}, V={avg_error_v}, Depth={avg_error_depth}"
         )
 
-        self.save_log(msg.error_u, msg.error_v, msg.error_depth)
+        self.save_log(avg_error_u, avg_error_v, avg_error_depth)
 
         if self._is_simulation:
             self._smooth_error_u = (
-                self._alpha * -msg.error_u + (1.0 - self._alpha) * self._smooth_error_u
+                self._alpha * -avg_error_u + (1.0 - self._alpha) * self._smooth_error_u
             )
         else:
             self._smooth_error_u = (
-                self._alpha * msg.error_u + (1.0 - self._alpha) * self._smooth_error_u
+                self._alpha * avg_error_u + (1.0 - self._alpha) * self._smooth_error_u
             )
 
         self._smooth_error_v = (
-            self._alpha * msg.error_v + (1.0 - self._alpha) * self._smooth_error_v
+            self._alpha * avg_error_v + (1.0 - self._alpha) * self._smooth_error_v
         )
 
-        self._smooth_error_depth = (self._alpha * -msg.error_depth) + (
+        self._smooth_error_depth = (self._alpha * -avg_error_depth) + (
             1.0 - self._alpha
         ) * self._smooth_error_depth
 
         twist_msg = TwistStamped()
         twist_msg.header.stamp = self.get_clock().now().to_msg()
 
-        # The values ​​of x, y, and z depend on the orientation of frame J6 at that moment, including the sign.
+        # The values   of x, y, and z depend on the orientation of frame J6 at that moment, including the sign.
         twist_msg.header.frame_id = "J6"
 
         if self._is_simulation:
